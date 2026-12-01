@@ -18,7 +18,7 @@ env:
   # Tool versions are pinned here; Renovate updates them in the github-manager repository
   # (custom manager in its renovate.json), the managed repositories receive the new file.
   # renovate: datasource=pypi depName=check-jsonschema
-  CHECK_JSONSCHEMA_VERSION: 0.39.0
+  CHECK_JSONSCHEMA_VERSION: 0.40.0
   # renovate: datasource=npm depName=markdownlint-cli2
   MARKDOWNLINT_CLI2_VERSION: 0.24.2
   # renovate: datasource=pypi depName=yamllint
