@@ -45,6 +45,7 @@ class _Replacement:
     start: int
     end: int
     text: str
+    labels: list[str]
 
 
 class _Target(NamedTuple):
@@ -162,9 +163,11 @@ class SelfHostedRunners(Rule):
             )
             return findings
         workspace.write(path, new_text)
-        wanted = json.dumps(target.runs_on)
         findings.extend(
-            Finding(self.id, f"{path}: job {item.job}: {item.problem}; set runs-on to {wanted}")
+            Finding(
+                self.id,
+                f"{path}: job {item.job}: {item.problem}; set runs-on to {json.dumps(item.labels)}",
+            )
             for item in replacements
         )
         return findings
@@ -253,7 +256,7 @@ def _replacement(
     ):
         return None
     rendered = runs_on[0] if len(runs_on) == 1 else f"[{', '.join(runs_on)}]"
-    return _Replacement(name, problem, start.index, end.index, rendered)
+    return _Replacement(name, problem, start.index, end.index, rendered, runs_on)
 
 
 def _job_problem(job: yaml.Node, allowed_runs_on: list[list[str]]) -> str | None:
