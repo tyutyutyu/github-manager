@@ -764,103 +764,133 @@ def test_self_hosted_runners_do_not_write_when_the_check_after_rewriting_fails(
     assert workspace.files[WORKFLOW] == before
 
 
-# --- self_hosted_runners: job_runs_on ----------------------------------------
+# --- self_hosted_runners: workflow_runs_on -----------------------------------
 
 ZHUKOV = ["self-hosted", "zhukov"]
+DEPLOY = ".github/workflows/deploy.yml"
 
 
 def zhukov_rule() -> SelfHostedRunners:
-    return runners_rule(job_runs_on={"deploy": ZHUKOV})
+    return runners_rule(workflow_runs_on={DEPLOY: ZHUKOV})
 
 
-def test_self_hosted_runners_job_runs_on_accepts_each_job_on_its_own_set(make_workspace) -> None:
-    jobs = "  verify:\n    runs-on: self-hosted\n  deploy:\n    runs-on: [Zhukov, self-hosted]\n"
-    assert zhukov_rule().apply(job_workspace(make_workspace, jobs)) == []
+def zhukov_workspace(make_workspace, deploy_jobs: str, ci_jobs: str | None = None):
+    files = {DEPLOY: f"name: deploy\non: push\njobs:\n{deploy_jobs}"}
+    if ci_jobs is not None:
+        files[WORKFLOW] = f"name: ci\non: push\njobs:\n{ci_jobs}"
+    return make_workspace(files=files, settings={"visibility": "private"})
+
+
+def test_self_hosted_runners_workflow_runs_on_accepts_each_workflow_on_its_own_set(
+    make_workspace,
+) -> None:
+    workspace = zhukov_workspace(
+        make_workspace,
+        "  verify:\n    uses: ./.github/workflows/ci.yml\n"
+        "  build:\n    runs-on: [self-hosted, zhukov]\n"
+        "  deploy:\n    runs-on: [Zhukov, self-hosted]\n",
+        "  verify:\n    runs-on: self-hosted\n",
+    )
+    assert zhukov_rule().apply(workspace) == []
 
 
 @pytest.mark.parametrize(
-    ("jobs", "expected", "message"),
+    ("before", "after", "problem"),
     [
-        (
-            "  deploy:\n    runs-on: self-hosted\n",
-            "  deploy:\n    runs-on: [self-hosted, zhukov]\n",
-            'job deploy: runs-on ["self-hosted"] is not an allowed self-hosted runner'
-            ' (allowed: ["self-hosted", "zhukov"]); set runs-on to ["self-hosted", "zhukov"]',
-        ),
-        (
-            "  deploy:\n    runs-on: ubuntu-latest\n",
-            "  deploy:\n    runs-on: [self-hosted, zhukov]\n",
-            'job deploy: runs-on ["ubuntu-latest"] is not an allowed self-hosted runner'
-            ' (allowed: ["self-hosted", "zhukov"]); set runs-on to ["self-hosted", "zhukov"]',
-        ),
-        (
-            "  verify:\n    runs-on: [self-hosted, zhukov]\n",
-            "  verify:\n    runs-on: self-hosted\n",
-            'job verify: runs-on ["self-hosted", "zhukov"] is not an allowed self-hosted runner'
-            ' (allowed: ["self-hosted"]); set runs-on to ["self-hosted"]',
-        ),
+        ("self-hosted", "[self-hosted, zhukov]", '["self-hosted"]'),
+        ("ubuntu-latest", "[self-hosted, zhukov]", '["ubuntu-latest"]'),
+        ("[self-hosted, Linux, X64, zhukov]", "[self-hosted, zhukov]", None),
     ],
 )
-def test_self_hosted_runners_job_runs_on_rewrites_to_the_job_set(
-    make_workspace, jobs, expected, message
+def test_self_hosted_runners_workflow_runs_on_rewrites_every_job_of_the_workflow(
+    make_workspace, before, after, problem
 ) -> None:
-    text, findings = rewritten(make_workspace, jobs, rule=zhukov_rule())
-    assert text == f"name: ci\non: push\njobs:\n{expected}"
-    assert findings == [fixed(f"{WORKFLOW}: {message}")]
-
-
-def test_self_hosted_runners_job_runs_on_rewrites_jobs_to_different_sets_in_one_file(
-    make_workspace,
-) -> None:
-    jobs = "  verify:\n    runs-on: ubuntu-latest\n  deploy:\n    runs-on: ubuntu-latest\n"
-    text, findings = rewritten(make_workspace, jobs, rule=zhukov_rule())
-    assert text == (
-        "name: ci\non: push\njobs:\n"
-        "  verify:\n    runs-on: self-hosted\n"
-        "  deploy:\n    runs-on: [self-hosted, zhukov]\n"
+    workspace = zhukov_workspace(
+        make_workspace,
+        f"  build:\n    runs-on: {before}\n  deploy:\n    runs-on: {before}\n",
+    )
+    findings = zhukov_rule().apply(workspace)
+    assert workspace.files[DEPLOY] == (
+        f"name: deploy\non: push\njobs:\n  build:\n    runs-on: {after}\n"
+        f"  deploy:\n    runs-on: {after}\n"
     )
     assert [finding.kind for finding in findings] == [FindingKind.PULL_REQUEST] * 2
+    assert findings[1].message.endswith(
+        ' is not an allowed self-hosted runner (allowed: ["self-hosted", "zhukov"]);'
+        ' set runs-on to ["self-hosted", "zhukov"]'
+    )
+    if problem is not None:
+        assert findings[1].message.startswith(f"{DEPLOY}: job deploy: runs-on {problem} ")
 
 
-def test_self_hosted_runners_job_runs_on_matches_the_job_id_case_sensitively(
+def test_self_hosted_runners_workflow_runs_on_leaves_other_workflows_on_the_default(
     make_workspace,
 ) -> None:
-    text, findings = rewritten(
-        make_workspace, "  Deploy:\n    runs-on: [self-hosted, zhukov]\n", rule=zhukov_rule()
+    workspace = zhukov_workspace(
+        make_workspace,
+        "  deploy:\n    runs-on: ubuntu-latest\n",
+        "  deploy:\n    runs-on: [self-hosted, zhukov]\n",
     )
-    assert text == "name: ci\non: push\njobs:\n  Deploy:\n    runs-on: self-hosted\n"
+    findings = zhukov_rule().apply(workspace)
+    assert workspace.files[DEPLOY].endswith("  deploy:\n    runs-on: [self-hosted, zhukov]\n")
+    assert workspace.files[WORKFLOW].endswith("  deploy:\n    runs-on: self-hosted\n")
+    assert findings == [
+        fixed(
+            f'{WORKFLOW}: job deploy: runs-on ["self-hosted", "zhukov"] is not an allowed'
+            ' self-hosted runner (allowed: ["self-hosted"]); set runs-on to ["self-hosted"]'
+        ),
+        fixed(
+            f'{DEPLOY}: job deploy: runs-on ["ubuntu-latest"] is not an allowed self-hosted'
+            ' runner (allowed: ["self-hosted", "zhukov"]); set runs-on to ["self-hosted", "zhukov"]'
+        ),
+    ]
+
+
+def test_self_hosted_runners_workflow_runs_on_matches_the_path_case_sensitively(
+    make_workspace,
+) -> None:
+    path = ".github/workflows/Deploy.yml"
+    text = "name: deploy\non: push\njobs:\n  deploy:\n    runs-on: [self-hosted, zhukov]\n"
+    workspace = make_workspace(files={path: text}, settings={"visibility": "private"})
+    findings = zhukov_rule().apply(workspace)
+    assert workspace.files[path].endswith("  deploy:\n    runs-on: self-hosted\n")
     assert findings[0].message.endswith('set runs-on to ["self-hosted"]')
 
 
-def test_self_hosted_runners_job_runs_on_reports_other_values_as_manual(make_workspace) -> None:
-    workspace = job_workspace(make_workspace, "  deploy:\n    runs-on: windows-latest\n")
+def test_self_hosted_runners_workflow_runs_on_reports_other_values_as_manual(
+    make_workspace,
+) -> None:
+    workspace = zhukov_workspace(make_workspace, "  deploy:\n    runs-on: windows-latest\n")
     assert zhukov_rule().apply(workspace) == [
         manual(
-            f'{WORKFLOW}: job deploy: runs-on ["windows-latest"] is not an allowed self-hosted'
+            f'{DEPLOY}: job deploy: runs-on ["windows-latest"] is not an allowed self-hosted'
             ' runner (allowed: ["self-hosted", "zhukov"])'
         )
     ]
 
 
-def test_self_hosted_runners_job_runs_on_defaults_to_empty() -> None:
-    assert runners_rule().job_runs_on == {}
+def test_self_hosted_runners_workflow_runs_on_defaults_to_empty() -> None:
+    assert runners_rule().workflow_runs_on == {}
 
 
 @pytest.mark.parametrize(
-    ("job_runs_on", "message"),
+    ("workflow_runs_on", "message"),
     [
-        (["deploy"], "'job_runs_on' must be of type dict"),
-        ({"": ZHUKOV}, "'job_runs_on' job ids must not be empty"),
-        ({"deploy": "self-hosted"}, "'job_runs_on' job 'deploy' must be a non-empty list"),
-        ({"deploy": []}, "'job_runs_on' job 'deploy' must be a non-empty list"),
-        ({"deploy": ["self-hosted", ""]}, "'job_runs_on' job 'deploy' must be a non-empty list"),
-        ({"deploy": ["self-hosted", 1]}, "'job_runs_on' job 'deploy' must be a non-empty list"),
+        ([DEPLOY], "'workflow_runs_on' must be of type dict"),
+        ({"": ZHUKOV}, "'workflow_runs_on' key '' must be a .yml or .yaml file"),
+        ({"deploy.yml": ZHUKOV}, "'workflow_runs_on' key 'deploy.yml' must be a .yml"),
+        ({".github/workflows/deploy": ZHUKOV}, "key '.github/workflows/deploy' must be"),
+        ({".github/workflows/a/deploy.yml": ZHUKOV}, "key '.github/workflows/a/deploy.yml'"),
+        ({DEPLOY: "self-hosted"}, f"'workflow_runs_on' workflow '{DEPLOY}' must be a non-empty"),
+        ({DEPLOY: []}, f"'workflow_runs_on' workflow '{DEPLOY}' must be a non-empty list"),
+        ({DEPLOY: ["self-hosted", ""]}, f"workflow '{DEPLOY}' must be a non-empty list"),
+        ({DEPLOY: ["self-hosted", 1]}, f"workflow '{DEPLOY}' must be a non-empty list"),
         (
-            {"deploy": ["zhukov"]},
-            r"'job_runs_on' job 'deploy' set \[\"zhukov\"\] must contain 'self-hosted'",
+            {DEPLOY: ["zhukov"]},
+            rf"workflow '{DEPLOY}' set \[\"zhukov\"\] must contain 'self-hosted'",
         ),
     ],
 )
-def test_self_hosted_runners_reject_invalid_job_runs_on(job_runs_on, message) -> None:
+def test_self_hosted_runners_reject_invalid_workflow_runs_on(workflow_runs_on, message) -> None:
     with pytest.raises(ValueError, match=message):
-        runners_rule(job_runs_on=job_runs_on)
+        runners_rule(workflow_runs_on=workflow_runs_on)

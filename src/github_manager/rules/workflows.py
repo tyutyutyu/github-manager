@@ -45,11 +45,10 @@ class _Replacement:
     start: int
     end: int
     text: str
-    labels: list[str]
 
 
 class _Target(NamedTuple):
-    """What one job must run on: the allowed label sets and the value that replaces others."""
+    """What the jobs of one workflow must run on: the allowed label sets and the replacement."""
 
     allowed: list[list[str]]
     runs_on: list[str]
@@ -60,10 +59,11 @@ class SelfHostedRunners(Rule):
     """Every job of a private or internal repository must run on an allowed self-hosted runner.
 
     `allowed_runs_on` lists the accepted label sets; a job's `runs-on` must equal one of them
-    exactly (as a set, ignoring case). `job_runs_on` overrides this per job id (exact match,
-    case sensitive): such a job must run on its own label set, which is also its replacement.
-    A single `ubuntu-*` label and a label set that contains `self-hosted` but is not allowed
-    are rewritten to the job's replacement (`runs_on` by default), when the value sits on the
+    exactly (as a set, ignoring case). `workflow_runs_on` overrides this per workflow file
+    (exact path, case sensitive): every job of that workflow must run on its label set, which
+    is also its replacement. A single `ubuntu-*` label and a label set that contains
+    `self-hosted` but is not allowed are rewritten to the workflow's replacement (`runs_on`
+    by default), when the value sits on the
     same line as its `runs-on` key (a scalar or a flow list); the rest of the file stays
     byte for byte the same. Every other job (other operating systems, unknown labels,
     expressions, matrices, mappings, external reusable workflows) and workflow files that
@@ -74,7 +74,7 @@ class SelfHostedRunners(Rule):
 
     allowed_runs_on: list[list[str]]
     runs_on: list[str]
-    job_runs_on: dict[str, list[str]]
+    workflow_runs_on: dict[str, list[str]]
 
     @classmethod
     def _build(cls, options: Options, base_dir: Path, **common: Any) -> Self:
@@ -94,11 +94,13 @@ class SelfHostedRunners(Rule):
             raise ValueError(
                 f"'runs_on' {json.dumps(runs_on)} must equal one of the 'allowed_runs_on' sets"
             )
-        job_runs_on = _job_runs_on(options.table("job_runs_on", {}))
-        return cls(allowed_runs_on=allowed, runs_on=runs_on, job_runs_on=job_runs_on, **common)
+        workflow_runs_on = _workflow_runs_on(options.table("workflow_runs_on", {}))
+        return cls(
+            allowed_runs_on=allowed, runs_on=runs_on, workflow_runs_on=workflow_runs_on, **common
+        )
 
-    def _target(self, job: str) -> _Target:
-        labels = self.job_runs_on.get(job)
+    def _target(self, path: str) -> _Target:
+        labels = self.workflow_runs_on.get(path)
         if labels is None:
             return _Target(self.allowed_runs_on, self.runs_on)
         return _Target([labels], labels)
@@ -131,8 +133,8 @@ class SelfHostedRunners(Rule):
         replacements = []
         # Jobs that share one mapping through an alias reach the same value node.
         reached = Counter(id(_entry(job, "runs-on")[1]) for job in jobs.values())
+        target = self._target(path)
         for name, job in jobs.items():
-            target = self._target(name)
             problem = _job_problem(job, target.allowed)
             if problem is None:
                 continue
@@ -153,33 +155,22 @@ class SelfHostedRunners(Rule):
             new_text = (
                 new_text[: replacement.start] + replacement.text + new_text[replacement.end :]
             )
-        if overlapping or not self._verified(new_text, replacements):
+        if overlapping or not _verified(new_text, replacements, target.allowed):
             findings.extend(
                 self._manual(path, f"job {item.job}: {item.problem}; {UNSAFE_REWRITE}")
                 for item in replacements
             )
             return findings
         workspace.write(path, new_text)
+        wanted = json.dumps(target.runs_on)
         findings.extend(
-            Finding(
-                self.id,
-                f"{path}: job {item.job}: {item.problem}; set runs-on to {json.dumps(item.labels)}",
-            )
+            Finding(self.id, f"{path}: job {item.job}: {item.problem}; set runs-on to {wanted}")
             for item in replacements
         )
         return findings
 
     def _manual(self, path: str, problem: str) -> Finding:
         return Finding(self.id, f"{path}: {problem}", kind=FindingKind.MANUAL)
-
-    def _verified(self, new_text: str, replacements: list[_Replacement]) -> bool:
-        """True when the rewritten file parses and every rewritten job is now allowed."""
-        jobs = _jobs(new_text).entries
-        return jobs is not None and all(
-            item.job in jobs
-            and _job_problem(jobs[item.job], self._target(item.job).allowed) is None
-            for item in replacements
-        )
 
 
 def _self_hosted_set(what: str, labels: list[str]) -> frozenset[str]:
@@ -190,23 +181,35 @@ def _self_hosted_set(what: str, labels: list[str]) -> frozenset[str]:
     return folded
 
 
-def _job_runs_on(table: dict[str, Any]) -> dict[str, list[str]]:
-    """The validated `job_runs_on` table: job id to a label set that contains `self-hosted`."""
+def _workflow_runs_on(table: dict[str, Any]) -> dict[str, list[str]]:
+    """The validated `workflow_runs_on` table: workflow path to a label set with `self-hosted`."""
     result = {}
-    for job, labels in table.items():
-        if not job:
-            raise ValueError("'job_runs_on' job ids must not be empty")
+    for path, labels in table.items():
+        if not path.startswith(WORKFLOWS_DIR) or not _workflow_files([path]):
+            raise ValueError(
+                f"'workflow_runs_on' key {path!r} must be a .yml or .yaml file"
+                f" directly in {WORKFLOWS_DIR}"
+            )
         if not (
             isinstance(labels, list)
             and labels
             and all(isinstance(label, str) and label for label in labels)
         ):
             raise ValueError(
-                f"'job_runs_on' job {job!r} must be a non-empty list of non-empty strings"
+                f"'workflow_runs_on' workflow {path!r} must be a non-empty list"
+                " of non-empty strings"
             )
-        _self_hosted_set(f"'job_runs_on' job {job!r} set {json.dumps(labels)}", labels)
-        result[job] = list(labels)
+        _self_hosted_set(f"'workflow_runs_on' workflow {path!r} set {json.dumps(labels)}", labels)
+        result[path] = list(labels)
     return result
+
+
+def _verified(new_text: str, replacements: list[_Replacement], allowed: list[list[str]]) -> bool:
+    """True when the rewritten file parses and every rewritten job is now allowed."""
+    jobs = _jobs(new_text).entries
+    return jobs is not None and all(
+        item.job in jobs and _job_problem(jobs[item.job], allowed) is None for item in replacements
+    )
 
 
 def _folded_sets(label_sets: list[list[str]]) -> set[frozenset[str]]:
@@ -250,7 +253,7 @@ def _replacement(
     ):
         return None
     rendered = runs_on[0] if len(runs_on) == 1 else f"[{', '.join(runs_on)}]"
-    return _Replacement(name, problem, start.index, end.index, rendered, runs_on)
+    return _Replacement(name, problem, start.index, end.index, rendered)
 
 
 def _job_problem(job: yaml.Node, allowed_runs_on: list[list[str]]) -> str | None:

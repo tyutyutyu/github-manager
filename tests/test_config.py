@@ -87,7 +87,7 @@ def test_visibility_owners_match_case_insensitively_and_may_be_partial() -> None
         {
             "allowed_runs_on": [["self-hosted"]],
             "runs_on": ["self-hosted"],
-            "job_runs_on": {"deploy": ["zhukov"]},
+            "workflow_runs_on": {".github/workflows/deploy.yml": ["zhukov"]},
         },
     ],
 )
