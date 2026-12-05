@@ -1,5 +1,5 @@
 ---
-id: TASK-49
+id: TASK-51
 title: >-
   self_hosted_runners: workflow-onként előírt runner címkék (a deploy workflow a
   zhukovon, a többi sima self-hosted-en)
