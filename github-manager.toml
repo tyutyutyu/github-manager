@@ -5,27 +5,6 @@
 
 owners = ["tyutyutyu", "tyutyutyu-org"]
 exclude = [
-    "tyutyutyu/apple__site-finder",
-    "tyutyutyu/bedrock-server-map",
-    "tyutyutyu/docker-image-stats",
-    "tyutyutyu/finance_assistant",
-    "tyutyutyu/image-viewer",
-    "tyutyutyu/java-feeds",
-    "tyutyutyu/java-web-frameworks",
-    "tyutyutyu/mese-app",
-    "tyutyutyu/mese-doboz",
-    "tyutyutyu/news-indexer-page-parsers",
-    "tyutyutyu/pdf-titan",
-    "tyutyutyu/release-notes-news",
-    "tyutyutyu/tyutyutyu",
-    "tyutyutyu/tyutyutyu-dashboard-extension",
-    "tyutyutyu/tyutyutyu-ecosystem",
-    "tyutyutyu/tyutyutyu-gcp-personal",
-    "tyutyutyu/valiant-bridge",
-    "tyutyutyu/video-converter",
-    "tyutyutyu/video-converter-cluster",
-    "tyutyutyu/yt-dlp-meta",
-    "tyutyutyu/zenfocus",
 ]
 include_forks = false
 
