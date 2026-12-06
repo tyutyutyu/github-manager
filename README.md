@@ -184,6 +184,7 @@ checks.
 | --- | --- | --- | --- | --- |
 | `required_status_checks` | table of glob → list of strings | no | `{}` | `{ "<glob>" = ["<check>", ...] }`: globs match the repo name or `OWNER/NAME`; a repository gets the sorted union of all matching globs' checks, none if nothing matches |
 | `required_workflow_check` | string | no | none | e.g. `verify`: added to the required checks, sorted and without duplicates, only when the default branch has a workflow that certainly runs that check on pull requests (see below); otherwise reported as *manual* and left out |
+| `reusable_workflow_checks` | table of string → string | no | `{}` | `{ "<owner>/<repo>/.github/workflows/<file>" = "<job>" }`: a reusable workflow (no `@ref`, not `./`) and the job of it that is the check; needs `required_workflow_check`; see *Trusted reusable workflow callers* below |
 | `strict_required_status_checks` | boolean | no | `false` | branches must be up to date before merging |
 
 **Fix:** creates or replaces that ruleset directly on the repository, not by pull
@@ -214,6 +215,24 @@ Otherwise the finding `required check verify is not added: ...` names the closes
 filter, branch filter, unlistable file tree, invalid YAML) and the rest of the ruleset is
 still applied.
 A job skipped by `if:` is not detected; GitHub counts a skipped job as passing.
+
+**Trusted reusable workflow callers.** A job named `required_workflow_check` that calls a
+workflow listed in `reusable_workflow_checks` (`uses: <key>@<non-empty ref>`, no matrix, in a
+file with the `pull_request` trigger conditions above) reports the check
+`<required_workflow_check> / <job>` (e.g. `verify / verify`). Unlike the plain check, a caller
+is also looked for in the *pending* content: the default branch files together with the files
+earlier rules wrote in this run (e.g. a `file_sync` that replaces a repository's own `verify`
+workflow with the caller). Where at least one trusted caller exists, the required workflow
+checks are the callers' checks (sorted, without duplicates) and the plain
+`required_workflow_check` is not required, even if another file has a plain job of that name.
+Where there is none, the decision above applies unchanged (only the default branch commit
+counts). `repo_ruleset` rules are applied after all other rules, wherever they stand in the
+config; the report keeps the config order.
+
+Switching over has a cost: between the ruleset update and the merge of the compliance pull
+request, the other open pull requests of the repository cannot be merged, because the new
+check does not appear on them yet (the compliance pull request itself only reports the new
+check).
 
 **Reported as manual:** several rulesets with the same managed name; rulesets on a
 private repository of the GitHub Free plan (it has no rulesets); a
@@ -426,7 +445,8 @@ auto-merge** on the compliance pull request, only when all of these hold:
 - the pull request was created, updated or found up to date in this run;
 - a `repo_ruleset` rule applies to the repository and requires the `verify` check
   (`required_workflow_check = "verify"` and the workflow condition above is met, so the
-  ruleset the run applied really contains it); another required check, such as one set by a
+  ruleset the run applied really contains it; a trusted reusable workflow caller, whose check
+  is `verify / <job>`, also counts, even when it is only in the pull request); another required check, such as one set by a
   glob in `required_status_checks`, is not enough;
 - that rule has no *manual* finding in the run (e.g. two managed rulesets with one name).
 
