@@ -315,7 +315,10 @@ in `allowed_runs_on` (exact match as a set, case-insensitive); local `uses: ./..
 are skipped. Every job of a workflow whose path is a key of `workflow_runs_on` (exact
 match, case matters) must instead run on exactly that label set, e.g. the jobs of
 `.github/workflows/deploy.yml` on `[self-hosted, zhukov]` while every other workflow stays
-on `[self-hosted]`.
+on `[self-hosted]`. A job without `runs-on` that calls a reusable workflow listed in
+`trusted_workflows` (the `uses` value without its `@ref`, case matters, any non-empty ref)
+is accepted in every workflow file, including those in `workflow_runs_on`. The rule does
+not read the called workflow, so it does not check which runner that workflow uses.
 
 **Options:**
 
@@ -324,6 +327,7 @@ on `[self-hosted]`.
 | `allowed_runs_on` | list of lists of strings | yes | | allowed label sets, e.g. `[["self-hosted"]]`; not empty, no duplicate sets, every set must contain `self-hosted` |
 | `runs_on` | list of strings | yes | | replacement value, e.g. `["self-hosted"]`; it must equal one of the `allowed_runs_on` sets |
 | `workflow_runs_on` | table of workflow path to list of strings | no | `{}` | per-workflow label set that replaces `allowed_runs_on` and `runs_on` for every job of that workflow, e.g. `{ ".github/workflows/deploy.yml" = ["self-hosted", "zhukov"] }`; every key is a `.yml`/`.yaml` file directly in `.github/workflows/`, no empty label, every set must contain `self-hosted` |
+| `trusted_workflows` | list of strings | no | `[]` | reusable workflows (`OWNER/REPO/.github/workflows/FILE.yml`, no `@ref`) whose calls without `runs-on` are accepted, e.g. `["tyutyutyu/workflows/.github/workflows/verify.yml"]`; no empty item, no `@`, no `./` prefix, no duplicates |
 
 **Fix:** rewrites the `runs-on` of a job to `runs_on` (or to its `workflow_runs_on` set) in the
 pull request when it is a single `ubuntu-*` label or a label set that contains `self-hosted` but is not allowed
@@ -334,7 +338,8 @@ it is written.
 
 **Reported as manual:** a job of a private or internal repository whose `runs-on`
 `self_hosted_runners` cannot rewrite: `windows-*`, `macos-*` and other unknown labels,
-expressions, matrices, mappings, external reusable workflows, unparsable files, and
+expressions, matrices, mappings, external reusable workflows that are not in
+`trusted_workflows`, unparsable files, and
 values it cannot replace safely (a multi-line list, an alias, an anchor or a tag).
 
 ## Profiles
