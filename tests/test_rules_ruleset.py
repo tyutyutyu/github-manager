@@ -12,6 +12,8 @@ from github_manager.rules import (
 # --- repo_ruleset ------------------------------------------------------------
 
 NAME = "github-manager: dr"
+CALLEE = "tyutyutyu/workflows/.github/workflows/verify.yml"
+VERIFY_OPTION = {"required_workflow_check": "verify"}
 
 
 def ruleset_rule(**overrides) -> RepoRuleset:
@@ -34,6 +36,18 @@ def rule_types(payload: dict) -> list[str]:
         ({"required_workflow_check": ""}, "'required_workflow_check' must not be empty"),
         ({"required_workflow_check": ["verify"]}, "must be of type str"),
         ({"strict": True}, "unknown keys: strict"),
+        ({"reusable_workflow_checks": {CALLEE: "verify"}}, "needs 'required_workflow_check'"),
+        ({"reusable_workflow_checks": {"": "verify"}, **VERIFY_OPTION}, "must be a non-empty"),
+        ({"reusable_workflow_checks": {CALLEE: ""}, **VERIFY_OPTION}, "must be a non-empty job"),
+        ({"reusable_workflow_checks": {CALLEE: 1}, **VERIFY_OPTION}, "must be a non-empty job"),
+        (
+            {"reusable_workflow_checks": {CALLEE: "${{ x }}"}, **VERIFY_OPTION},
+            "without an expression",
+        ),
+        ({"reusable_workflow_checks": {f"{CALLEE}@v1": "verify"}, **VERIFY_OPTION}, "without '@'"),
+        ({"reusable_workflow_checks": {"./a.yml": "verify"}, **VERIFY_OPTION}, "not a local"),
+        ({"reusable_workflow_checks": [CALLEE]}, "must be of type dict"),
+        ({"reusable_workflow_checks": {}}, "needs 'required_workflow_check'"),
     ],
 )
 def test_ruleset_options_are_validated(options, message) -> None:
@@ -565,3 +579,120 @@ def test_ruleset_drops_a_stale_workflow_check_when_the_workflow_goes_away(
     ((_, ruleset_id, payload),) = workspace.ruleset_changes
     assert ruleset_id == 7
     assert "required_status_checks" not in rule_types(payload)
+
+
+# --- trusted reusable workflow callers --------------------------------------------------------
+
+CALLER_JOB = f"  verify:\n    uses: {CALLEE}@v1"
+CALLER = workflow(job=CALLER_JOB)
+CALLER_CHECK = "verify / verify"
+
+
+def caller_rule(**overrides) -> RepoRuleset:
+    return verify_rule(reusable_workflow_checks={CALLEE: "verify"}, **overrides)
+
+
+def applied_checks(rule: RepoRuleset, workspace) -> list[str]:
+    rule.apply(workspace)
+    ((_, _, payload),) = workspace.ruleset_changes
+    return checked(payload)
+
+
+def test_caller_on_the_default_branch_replaces_the_plain_check(make_workspace) -> None:
+    workspace = make_workspace({VERIFY_PATH: CALLER}, rulesets=[])
+    assert applied_checks(caller_rule(), workspace) == [CALLER_CHECK]
+    assert caller_rule().workflow_check_problem(workspace) is None
+    assert caller_rule().requires_workflow_check(workspace)
+
+
+def test_pending_caller_over_a_plain_default_branch_job(make_workspace) -> None:
+    workspace = make_workspace({VERIFY_PATH: SIMPLE_VERIFY}, rulesets=[])
+    workspace.write(VERIFY_PATH, CALLER)
+    assert applied_checks(caller_rule(), workspace) == [CALLER_CHECK]
+
+
+def test_pending_caller_in_another_file_beats_a_plain_job(make_workspace) -> None:
+    workspace = make_workspace({".github/workflows/ci.yml": SIMPLE_VERIFY}, rulesets=[])
+    workspace.write(VERIFY_PATH, CALLER)
+    assert applied_checks(caller_rule(), workspace) == [CALLER_CHECK]
+
+
+def test_callers_are_merged_with_the_glob_checks(make_workspace) -> None:
+    files = {VERIFY_PATH: CALLER, ".github/workflows/b.yml": CALLER}
+    workspace = make_workspace(files, rulesets=[])
+    rule = caller_rule(required_status_checks={"app": ["lint"]})
+    assert applied_checks(rule, workspace) == ["lint", CALLER_CHECK]
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        (
+            workflow(job=f"{CALLER_JOB}\n    strategy:\n      matrix:\n        a: [1]"),
+            "job verify calls a reusable workflow",
+        ),
+        (
+            workflow(on="on:\n  pull_request:\n    paths: [a]", job=CALLER_JOB),
+            "job verify calls a reusable workflow",
+        ),
+        (
+            workflow(job="  verify:\n    uses: other/repo/.github/workflows/x.yml@v1"),
+            "job verify calls a reusable workflow",
+        ),
+        (workflow(job=f"  verify:\n    uses: {CALLEE}"), "job verify calls a reusable workflow"),
+        (workflow(job=f"  verify:\n    uses: {CALLEE}@"), "job verify calls a reusable workflow"),
+    ],
+)
+def test_untrusted_callers_keep_todays_result(make_workspace, text, message) -> None:
+    workspace = make_workspace({VERIFY_PATH: text}, rulesets=[])
+    rule = caller_rule()
+    assert message in (rule.workflow_check_problem(workspace) or "")
+    assert not rule.requires_workflow_check(workspace)
+    findings = rule.apply(workspace)
+    assert any(
+        finding.kind is FindingKind.MANUAL
+        and "required check verify is not added" in finding.message
+        for finding in findings
+    )
+    ((_, _, payload),) = workspace.ruleset_changes
+    assert checked(payload) == []
+
+
+@pytest.mark.parametrize(
+    "job",
+    [
+        f"{CALLER_JOB}\n    strategy: {{}}",
+        f"{CALLER_JOB}\n    strategy:\n      fail-fast: false",
+    ],
+)
+def test_caller_without_a_matrix_is_trusted(make_workspace, job) -> None:
+    workspace = make_workspace({VERIFY_PATH: SIMPLE_VERIFY}, rulesets=[])
+    workspace.write(VERIFY_PATH, workflow(job=job))
+    assert applied_checks(caller_rule(), workspace) == [CALLER_CHECK]
+
+
+@pytest.mark.parametrize(
+    "job",
+    [
+        f"  build:\n    uses: {CALLEE}@v1",
+        f"  verify:\n    name: other\n    uses: {CALLEE}@v1",
+    ],
+)
+def test_caller_job_with_another_check_name_is_not_trusted(make_workspace, job) -> None:
+    workspace = make_workspace({VERIFY_PATH: SIMPLE_VERIFY}, rulesets=[])
+    workspace.write(".github/workflows/other.yml", workflow(job=job))
+    assert applied_checks(caller_rule(), workspace) == ["verify"]
+
+
+def test_unparsable_pending_file_does_not_hide_a_valid_caller(make_workspace) -> None:
+    workspace = make_workspace({VERIFY_PATH: SIMPLE_VERIFY}, rulesets=[])
+    workspace.write(VERIFY_PATH, CALLER)
+    workspace.write(".github/workflows/broken.yml", "jobs: [unclosed")
+    assert applied_checks(caller_rule(), workspace) == [CALLER_CHECK]
+
+
+def test_unlistable_tree_leaves_the_decision_to_the_default_branch(make_workspace) -> None:
+    workspace = make_workspace({VERIFY_PATH: CALLER}, rulesets=[], listable=False)
+    assert caller_rule().workflow_check_problem(workspace) == (
+        ".github/workflows/: the workflow files cannot be listed"
+    )

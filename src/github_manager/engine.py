@@ -382,10 +382,7 @@ def _evaluate(
         )
 
     workspace = RemoteWorkspace(api, repo.full_name, base_sha, repo.default_branch, repo_files)
-    findings: list[Finding] = []
-    for rule in config.rules:
-        if _rule_applies(rule, repo, profile):
-            findings.extend(rule.apply(workspace))
+    findings = _apply_rules(config, repo, profile, workspace)
     changes = workspace.changes()
     report = RepoReport(
         repo.full_name,
@@ -395,6 +392,18 @@ def _evaluate(
         profile=profile,
     )
     return _Evaluation(report, workspace, base_sha, changes)
+
+
+def _apply_rules(
+    config: Config, repo: Repo, profile: str, workspace: RemoteWorkspace
+) -> list[Finding]:
+    """The findings in config order; ruleset rules run last, so they see every pending write."""
+    applicable = [rule for rule in config.rules if _rule_applies(rule, repo, profile)]
+    ordered = [rule for rule in applicable if not isinstance(rule, RepoRuleset)] + [
+        rule for rule in applicable if isinstance(rule, RepoRuleset)
+    ]
+    found = {id(rule): rule.apply(workspace) for rule in ordered}
+    return [finding for rule in applicable for finding in found[id(rule)]]
 
 
 def _fix(api: GitHubApi, config: Config, repo: Repo, evaluation: _Evaluation) -> RepoReport:

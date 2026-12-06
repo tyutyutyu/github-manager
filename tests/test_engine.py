@@ -1462,3 +1462,46 @@ def test_workspace_member_existence_ignores_owner_and_name_case(fake_github) -> 
     process_repo(fake_github, config, repo_named(fake_github, "ws"), fix=False)
 
     assert sum(call.startswith("exists ") for call in fake_github.calls) == 1
+
+
+CALLEE = "tyutyutyu/workflows/.github/workflows/verify.yml"
+CALLER_WORKFLOW = f"on: pull_request\njobs:\n  verify:\n    uses: {CALLEE}@v1\n"
+CALLER_RULE = RepoRuleset.from_options(
+    {
+        "id": "dr",
+        "required_workflow_check": "verify",
+        "reusable_workflow_checks": {CALLEE: "verify"},
+    },
+    Path(),
+)
+
+
+def caller_sync(tmp_path) -> FileSync:
+    (tmp_path / "verify.yml").write_text(CALLER_WORKFLOW, encoding="utf-8")
+    return FileSync.from_options(
+        {"id": "fs", "path": VERIFY_PATH, "source": "verify.yml"}, tmp_path
+    )
+
+
+@pytest.mark.parametrize("ruleset_first", [True, False])
+def test_pending_caller_is_required_whatever_the_rule_order(
+    fake_github, tmp_path, ruleset_first
+) -> None:
+    sync = caller_sync(tmp_path)
+    rules = [CALLER_RULE, sync] if ruleset_first else [sync, CALLER_RULE]
+    config = Config(owners=["owner"], rules=rules, auto_merge=True)
+    name = fake_github.add_repo("app", {VERIFY_PATH: VERIFY_WORKFLOW})
+
+    report = process_repo(fake_github, config, repo_named(fake_github, "app"), fix=True)
+
+    [ruleset] = fake_github.repos[name].rulesets.values()
+    assert required_contexts(ruleset) == ["verify / verify"]
+    assert report.auto_merge == "enabled (squash)"
+    head, _, is_open = fake_github.pulls[name][1]
+    assert is_open
+    assert fake_github.files_at(name, head)[VERIFY_PATH] == CALLER_WORKFLOW
+    assert [f.message for f in report.findings] == (
+        [f"ruleset {RULESET_NAME} is missing", f"{VERIFY_PATH}: differs from the template"]
+        if ruleset_first
+        else [f"{VERIFY_PATH}: differs from the template", f"ruleset {RULESET_NAME} is missing"]
+    )
