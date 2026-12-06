@@ -151,10 +151,23 @@ runs_on = ["self-hosted"]
 # Per workflow file (exact path, case matters): every job of that workflow must run on
 # exactly this label set, which is also its replacement. Every other workflow runs on any
 # org runner ([self-hosted]); the deploy workflow builds and starts the docker compose
-# stack, so it must run on zhukov.
+# stack, so it must run on zhukov. A new custom label must also be added to
+# templates/actionlint.yaml (rule actionlint-config).
 workflow_runs_on = { ".github/workflows/deploy.yml" = ["self-hosted", "zhukov"] }
 exclude = []
 profiles = ["common", "workspace", "backlog"]
+
+[[rules]]
+id = "actionlint-config"
+type = "file_sync"
+# Common profile only: actionlint knows only the GitHub-hosted labels and self-hosted, so
+# without this config it rejects the custom runner labels and the verify check of the
+# compliance pull request fails. The labels in the template must match the labels other
+# than self-hosted in the workflow_runs_on values of private-self-hosted-runners.
+path = ".github/actionlint.yaml"
+source = "templates/actionlint.yaml"
+profiles = ["common"]
+exclude = []
 
 [[rules]]
 id = "sonarqube-workflow"

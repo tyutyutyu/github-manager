@@ -3,10 +3,10 @@ id: TASK-52
 title: >-
   actionlint-config: közös .github/actionlint.yaml a self-hosted runner
   címkékhez file_sync szabállyal
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T23:36:46Z'
-updated_date: '2026-12-05T23:36:53Z'
+updated_date: '2026-12-06T01:19:32Z'
 labels: []
 dependencies: []
 references:
@@ -73,17 +73,31 @@ Minden `common` profilú repó `.github/actionlint.yaml`-je megegyezik a github-
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A templates/actionlint.yaml létezik, és tartalma pontosan a leírásban megadott hat sor (három kommentsor, majd self-hosted-runner.labels: [zhukov])
-- [ ] #2 A github-manager.toml actionlint-config szabálya type = "file_sync", path = ".github/actionlint.yaml", source = "templates/actionlint.yaml", profiles = ["common"], exclude = [], és a private-self-hosted-runners után áll
-- [ ] #3 A két szabály kommentje kölcsönösen hivatkozik egymásra: az actionlint-config a workflow_runs_on címkéire, a private-self-hosted-runners a templates/actionlint.yaml-re
-- [ ] #4 A valódi github-manager.toml betöltődik: a tests/test_config.py::test_repository_config_file_is_valid zöld
-- [ ] #5 A csak olvasó task repos:check -- --diff az actionlint-config szabályra a meglévő configoknál csak komment-diffet, a hiányzó common repókban új fájlt mutat, a workspace- és backlog-repókban pedig nem jelez
+- [x] #1 A templates/actionlint.yaml létezik, és tartalma pontosan a leírásban megadott hat sor (három kommentsor, majd self-hosted-runner.labels: [zhukov])
+- [x] #2 A github-manager.toml actionlint-config szabálya type = "file_sync", path = ".github/actionlint.yaml", source = "templates/actionlint.yaml", profiles = ["common"], exclude = [], és a private-self-hosted-runners után áll
+- [x] #3 A két szabály kommentje kölcsönösen hivatkozik egymásra: az actionlint-config a workflow_runs_on címkéire, a private-self-hosted-runners a templates/actionlint.yaml-re
+- [x] #4 A valódi github-manager.toml betöltődik: a tests/test_config.py::test_repository_config_file_is_valid zöld
+- [x] #5 A csak olvasó task repos:check -- --diff az actionlint-config szabályra a meglévő configoknál csak komment-diffet, a hiányzó common repókban új fájlt mutat, a workspace- és backlog-repókban pedig nem jelez
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 uv run ruff format -q . && task verify sikeres
-- [ ] #2 A diff csak a templates/actionlint.yaml-t és a github-manager.toml-t érinti; nincs src/, teszt- vagy README-változás
-- [ ] #3 Egyik kezelt repóba sem történt írás (nem futott task repos:fix)
-- [ ] #4 A végső összefoglaló rögzíti a verify és a repos:check --diff eredményét, vagy a check kihagyásának okát
+- [x] #1 uv run ruff format -q . && task verify sikeres
+- [x] #2 A diff csak a templates/actionlint.yaml-t és a github-manager.toml-t érinti; nincs src/, teszt- vagy README-változás
+- [x] #3 Egyik kezelt repóba sem történt írás (nem futott task repos:fix)
+- [x] #4 A végső összefoglaló rögzíti a verify és a repos:check --diff eredményét, vagy a check kihagyásának okát
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Easy GitHub started implementation on feature/TASK-52-actionlint-config-kozos-github-actionlint-yaml-a.
+
+Validáció a lezáráskor (2026-12-06): uv run ruff format -q . && task verify zöld (779 passed, 1 skipped, 99.36% lefedettség); tests/test_config.py::test_repository_config_file_is_valid külön is zöld. Csak olvasó task repos:check -- --diff lefutott (47 repó: 3 megfelelő, 44 javítandó; a nem nulla kilépési kód a javítandó repók jelzése). actionlint-config: a 6 meglévő configban (github-runner-stats, ph_toolbox, proxy-manager, relevant-tools-web, task-center, tyutyutyu-dashboard) csak kommentsorok változnak, a címkesorok változatlanok; 38 common repóban új fájl; workspace- és backlog-repóra nem jelez. task repos:fix nem futott.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Új sablon: templates/actionlint.yaml (self-hosted-runner.labels: [zhukov], kezelt-fájl kommentekkel). A github-manager.toml-ba a private-self-hosted-runners után új actionlint-config file_sync szabály került (path .github/actionlint.yaml, profiles [common], exclude []), a két szabály kommentje kölcsönösen hivatkozik egymásra. Cél: az actionlint elfogadja a zhukov címkét, így a compliance PR verify-ja nem lesz piros. Verifikáció: task verify zöld; a csak olvasó repos:check --diff a 6 meglévő confignál csak komment-diffet, 38 common repóban új fájlt mutat, workspace/backlog repóra nem jelez. Kockázat: a file_sync felülírja a repók saját actionlint-beállításait (ma nincs ilyen); új egyedi címkét két helyen kell felvenni. A fix futtatása (task repos:fix) a merge után a tulajdonosra vár.
+<!-- SECTION:FINAL_SUMMARY:END -->
