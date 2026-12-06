@@ -1,9 +1,10 @@
 ---
 id: TASK-50
 title: ADR-ek tartalmának átköltöztetése a dokumentumokból az üres natív döntésekbe
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-05T23:09:48Z'
+updated_date: '2026-12-06T00:17:22Z'
 labels: []
 dependencies: []
 ordinal: 49000
@@ -65,15 +66,29 @@ A projekt minden ADR-je teljes natív Backlog-döntés, és egyetlen ADR sem mar
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A 10 natív döntés mindegyikének Context és Decision szakasza ki van töltve, és minden szakasza jelentésváltozás nélkül adja vissza a hozzá tartozó dokumentum tartalmát.
-- [ ] #2 Új döntés nem jött létre: a döntések száma és azonosítói változatlanok.
-- [ ] #3 A döntések címe nem utal dokumentumra, és az állapotuk megegyezik a forrásdokumentuméval.
-- [ ] #4 A backlog doc list --plain a költöztetett dokumentumok egyikét sem mutatja; mindegyik archiválva van, nem törölve.
-- [ ] #5 Az AGENTS.md, a README.md, az aktív Backlog-dokumentumok és a nem Done állapotú feladatok a döntések azonosítóját nevezik meg a költöztetett dokumentumok helyett.
+- [x] #1 A 10 natív döntés mindegyikének Context és Decision szakasza ki van töltve, és minden szakasza jelentésváltozás nélkül adja vissza a hozzá tartozó dokumentum tartalmát.
+- [x] #2 Új döntés nem jött létre: a döntések száma és azonosítói változatlanok.
+- [x] #3 A döntések címe nem utal dokumentumra, és az állapotuk megegyezik a forrásdokumentuméval.
+- [x] #4 A backlog doc list --plain a költöztetett dokumentumok egyikét sem mutatja; mindegyik archiválva van, nem törölve.
+- [x] #5 Az AGENTS.md, a README.md, az aktív Backlog-dokumentumok és a nem Done állapotú feladatok a döntések azonosítóját nevezik meg a költöztetett dokumentumok helyett.
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 Minden Backlog-módosítás a backlog CLI-vel történt; a Backlog könyvtárában egyetlen fájl sem lett kézzel szerkesztve.
-- [ ] #2 A lezáró jegyzet felsorolja minden költöztetett dokumentum azonosítóját a hozzá tartozó döntés azonosítójával.
+- [x] #1 Minden Backlog-módosítás a backlog CLI-vel történt; a Backlog könyvtárában egyetlen fájl sem lett kézzel szerkesztve.
+- [x] #2 A lezáró jegyzet felsorolja minden költöztetett dokumentum azonosítóját a hozzá tartozó döntés azonosítójával.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Easy GitHub started implementation on feature/TASK-50-adr-ek-tartalmanak-atkoltoztetese-a-dokumentumok.
+
+Finalization 2026-12-06: each archived doc is byte-identical to its HEAD version; every non-empty, non-heading line of each doc appears verbatim in its decision, except the `Decision: decision-N (...)` pointer line (id/status only; decision-1 keeps date/owner/task and decision-9 keeps its task line in Context). backlog decision list shows decision-1..10, all accepted, no doc reference in titles; backlog doc list prints `No docs found.`. Remaining doc-N hits are only in Done tasks (TASK-24, 26, 38, 40-44) and TASK-50 itself; AGENTS.md and README.md have none. task verify passed (779 passed, 1 skipped).
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The ten empty native decisions were filled from their ADR documents with backlog decision edit (Context, Decision, Alternatives where present, Consequences; titles, status and ids unchanged), and the documents were archived with backlog doc archive. Migrated pairs: doc-1 -> decision-1, doc-2 -> decision-2, doc-3 -> decision-3, doc-4 -> decision-4, doc-5 -> decision-5, doc-6 -> decision-6, doc-7 -> decision-7, doc-8 -> decision-8, doc-9 -> decision-9, doc-10 -> decision-10. Why: backlog decision list and search --type decision only return native decisions, so the content was invisible there. Verification: content compared line by line with the archived documents, decision/doc lists checked, no references in AGENTS.md/README.md or non-Done tasks, task verify green. Risk: decision Date fields keep their creation dates; the original date of decision-1 is in its Context.
+<!-- SECTION:FINAL_SUMMARY:END -->
