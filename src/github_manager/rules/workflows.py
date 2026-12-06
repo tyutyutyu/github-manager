@@ -68,7 +68,10 @@ class SelfHostedRunners(Rule):
     same line as its `runs-on` key (a scalar or a flow list); the rest of the file stays
     byte for byte the same. Every other job (other operating systems, unknown labels,
     expressions, matrices, mappings, external reusable workflows) and workflow files that
-    cannot be parsed are reported as manual. Public repositories are not checked.
+    cannot be parsed are reported as manual. A job without `runs-on` that calls a reusable
+    workflow listed in `trusted_workflows` (the `uses` value without its non-empty `@ref`,
+    case sensitive) is accepted in any workflow file; the called workflow's runner is not
+    checked. Public repositories are not checked.
     """
 
     type_name: ClassVar[str] = "self_hosted_runners"
@@ -76,6 +79,7 @@ class SelfHostedRunners(Rule):
     allowed_runs_on: list[list[str]]
     runs_on: list[str]
     workflow_runs_on: dict[str, list[str]]
+    trusted_workflows: list[str]
 
     @classmethod
     def _build(cls, options: Options, base_dir: Path, **common: Any) -> Self:
@@ -96,8 +100,13 @@ class SelfHostedRunners(Rule):
                 f"'runs_on' {json.dumps(runs_on)} must equal one of the 'allowed_runs_on' sets"
             )
         workflow_runs_on = _workflow_runs_on(options.table("workflow_runs_on", {}))
+        trusted_workflows = _trusted_workflows(options.text_list("trusted_workflows", []))
         return cls(
-            allowed_runs_on=allowed, runs_on=runs_on, workflow_runs_on=workflow_runs_on, **common
+            allowed_runs_on=allowed,
+            runs_on=runs_on,
+            workflow_runs_on=workflow_runs_on,
+            trusted_workflows=trusted_workflows,
+            **common,
         )
 
     def _target(self, path: str) -> _Target:
@@ -136,7 +145,7 @@ class SelfHostedRunners(Rule):
         reached = Counter(id(_entry(job, "runs-on")[1]) for job in jobs.values())
         target = self._target(path)
         for name, job in jobs.items():
-            problem = _job_problem(job, target.allowed)
+            problem = _job_problem(job, target.allowed, self.trusted_workflows)
             if problem is None:
                 continue
             if not _rewritable(job, target.allowed):
@@ -184,6 +193,20 @@ def _self_hosted_set(what: str, labels: list[str]) -> frozenset[str]:
     return folded
 
 
+def _trusted_workflows(items: list[str]) -> list[str]:
+    """The validated `trusted_workflows` list: reusable workflow references without a ref."""
+    seen: set[str] = set()
+    for item in items:
+        if "@" in item:
+            raise ValueError(f"'trusted_workflows' item {item!r} must not contain '@' (no ref)")
+        if item.startswith("./"):
+            raise ValueError(f"'trusted_workflows' item {item!r} must not be a local workflow")
+        if item in seen:
+            raise ValueError(f"duplicate 'trusted_workflows' item: {item!r}")
+        seen.add(item)
+    return list(items)
+
+
 def _workflow_runs_on(table: dict[str, Any]) -> dict[str, list[str]]:
     """The validated `workflow_runs_on` table: workflow path to a label set with `self-hosted`."""
     result = {}
@@ -211,7 +234,8 @@ def _verified(new_text: str, replacements: list[_Replacement], allowed: list[lis
     """True when the rewritten file parses and every rewritten job is now allowed."""
     jobs = _jobs(new_text).entries
     return jobs is not None and all(
-        item.job in jobs and _job_problem(jobs[item.job], allowed) is None for item in replacements
+        item.job in jobs and _job_problem(jobs[item.job], allowed, []) is None
+        for item in replacements
     )
 
 
@@ -259,7 +283,9 @@ def _replacement(
     return _Replacement(name, problem, start.index, end.index, rendered, runs_on)
 
 
-def _job_problem(job: yaml.Node, allowed_runs_on: list[list[str]]) -> str | None:
+def _job_problem(
+    job: yaml.Node, allowed_runs_on: list[list[str]], trusted_workflows: list[str]
+) -> str | None:
     fields = _mapping(job)
     if fields is None:
         return "is not a mapping"
@@ -269,6 +295,9 @@ def _job_problem(job: yaml.Node, allowed_runs_on: list[list[str]]) -> str | None
         if _text(uses) is None:
             return "has neither 'runs-on' nor 'uses'"
         if (_text(uses) or "").startswith("./"):
+            return None
+        workflow, separator, ref = (_text(uses) or "").rpartition("@")
+        if separator and ref and workflow in trusted_workflows:
             return None
         return f"calls {json.dumps(_text(uses))} without 'runs-on' (check the runner manually)"
     allowed = " or ".join(json.dumps(labels) for labels in allowed_runs_on)

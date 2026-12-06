@@ -3,9 +3,10 @@ id: TASK-54
 title: >-
   self_hosted_runners: megbízható reusable workflow-hívások elfogadása
   (trusted_workflows)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-06T01:45:10Z'
+updated_date: '2026-12-06T10:11:21Z'
 labels: []
 dependencies: []
 references:
@@ -76,19 +77,39 @@ A `self_hosted_runners` szabály nem ad találatot arra a `runs-on` nélküli jo
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 trusted_workflows nélkül a szabály viselkedése változatlan: a meglévő tesztek módosítás nélkül zöldek
-- [ ] #2 Privát repóban a felsorolt reusable workflow-t bármilyen nem üres reffel hívó, runs-on nélküli job nem ad találatot, és a szabály nem ír a fájlba
-- [ ] #3 A fel nem sorolt külső reusable workflow-hívás ugyanazt a kézi találatot adja, mint ma, változatlan szöveggel
-- [ ] #4 A megbízható hívás a workflow_runs_on-ban felsorolt workflow-fájlban sem ad találatot
-- [ ] #5 Az érvénytelen trusted_workflows érték (üres elem, @-ot tartalmazó elem, ./-rel kezdődő elem, ismétlődő elem) konfigurációs hiba
-- [ ] #6 A README self_hosted_runners szakasza leírja a beállítást, és kimondja, hogy a hívott workflow runnerét a szabály nem ellenőrzi
+- [x] #1 trusted_workflows nélkül a szabály viselkedése változatlan: a meglévő tesztek módosítás nélkül zöldek
+- [x] #2 Privát repóban a felsorolt reusable workflow-t bármilyen nem üres reffel hívó, runs-on nélküli job nem ad találatot, és a szabály nem ír a fájlba
+- [x] #3 A fel nem sorolt külső reusable workflow-hívás ugyanazt a kézi találatot adja, mint ma, változatlan szöveggel
+- [x] #4 A megbízható hívás a workflow_runs_on-ban felsorolt workflow-fájlban sem ad találatot
+- [x] #5 Az érvénytelen trusted_workflows érték (üres elem, @-ot tartalmazó elem, ./-rel kezdődő elem, ismétlődő elem) konfigurációs hiba
+- [x] #6 A README self_hosted_runners szakasza leírja a beállítást, és kimondja, hogy a hívott workflow runnerét a szabály nem ellenőrzi
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 A `uv run ruff format -q . && task verify` sikeres
-- [ ] #2 Egyik kezelt repóba sem történt írás (nem futott `task repos:fix`)
-- [ ] #3 A diff nem tartalmaz a feladathoz nem tartozó változást, ideiglenes fájlt vagy titkot
-- [ ] #4 A záró összefoglaló rögzíti a megváltozott viselkedést és a verifikáció eredményét
-- [ ] #5 A github-manager.toml nem változott
+- [x] #1 A `uv run ruff format -q . && task verify` sikeres
+- [x] #2 Egyik kezelt repóba sem történt írás (nem futott `task repos:fix`)
+- [x] #3 A diff nem tartalmaz a feladathoz nem tartozó változást, ideiglenes fájlt vagy titkot
+- [x] #4 A záró összefoglaló rögzíti a megváltozott viselkedést és a verifikáció eredményét
+- [x] #5 A github-manager.toml nem változott
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Easy GitHub started implementation on feature/TASK-54-self-hosted-runners-megbizhato-reusable-workflow.
+
+Validation (finalization): `uv run ruff format -q . && task verify` exit 0 — lint, ty, deptry, audit, build OK; 805 passed, 1 skipped (sandbox integration test, GITHUB_MANAGER_SANDBOX_REPO not set); coverage 99.37%. Existing tests unchanged, only new tests added. github-manager.toml unchanged; no repos:fix run.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A `self_hosted_runners` szabály új, opcionális `trusted_workflows` beállítást kapott (alapérték `[]`). Ha egy `runs-on` nélküli job `uses` értékének utolsó `@` előtti része pontosan (kis-/nagybetű érzékenyen) egyezik egy felsorolt elemmel, és a ref nem üres, a job nem ad találatot — bármely workflow-fájlban, a `workflow_runs_on` fájlokat is beleértve. A fel nem sorolt külső hívások ugyanazt a kézi találatot adják változatlan szöveggel. Konfigurációs hiba: üres elem, `@`-ot tartalmazó, `./`-rel kezdődő vagy ismétlődő elem. A README `self_hosted_runners` szakasza (Checks, Options, Reported as manual) és a `SelfHostedRunners` docstring frissült; a README kimondja, hogy a hívott workflow runnerét a szabály nem ellenőrzi.
+
+Miért: a közös `tyutyutyu/workflows` verify hívó minden privát repóban állandó kézi találatot adott volna.
+
+Verifikáció: `uv run ruff format -q . && task verify` sikeres (805 passed, 1 skipped, lefedettség 99,37%). A github-manager.toml nem változott, kezelt repóba nem történt írás.
+
+Kockázat: a megbízható workflow runner-választását a szabály nem ellenőrzi; a beállítás bekapcsolása a közös verify hívó feladatára vár.
+<!-- SECTION:FINAL_SUMMARY:END -->

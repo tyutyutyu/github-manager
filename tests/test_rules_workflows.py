@@ -370,6 +370,44 @@ def test_self_hosted_runners_allow_local_reusable_workflow(make_workspace) -> No
     assert runners_rule().apply(job_workspace(make_workspace, jobs)) == []
 
 
+TRUSTED = "tyutyutyu/workflows/.github/workflows/verify.yml"
+
+
+@pytest.mark.parametrize("ref", ["v1", "main", "a" * 40])
+def test_self_hosted_runners_accept_trusted_reusable_workflow_with_any_ref(
+    make_workspace, ref
+) -> None:
+    workspace = job_workspace(make_workspace, f"  verify:\n    uses: {TRUSTED}@{ref}\n")
+    before = dict(workspace.files)
+    assert runners_rule(trusted_workflows=[TRUSTED]).apply(workspace) == []
+    assert workspace.files == before
+
+
+@pytest.mark.parametrize(
+    "uses",
+    [
+        "other/workflows/.github/workflows/verify.yml@v1",
+        TRUSTED.upper() + "@v1",
+        TRUSTED,
+        TRUSTED + "@",
+    ],
+)
+def test_self_hosted_runners_report_untrusted_reusable_workflow(make_workspace, uses) -> None:
+    workspace = job_workspace(make_workspace, f"  verify:\n    uses: {uses}\n")
+    findings = runners_rule(trusted_workflows=[TRUSTED]).apply(workspace)
+    assert [finding.message for finding in findings] == [
+        f"{WORKFLOW}: job verify: calls \"{uses}\" without 'runs-on' (check the runner manually)"
+    ]
+
+
+def test_self_hosted_runners_accept_trusted_workflow_in_workflow_runs_on_file(
+    make_workspace,
+) -> None:
+    rule = runners_rule(workflow_runs_on={DEPLOY: ZHUKOV}, trusted_workflows=[TRUSTED])
+    workspace = zhukov_workspace(make_workspace, f"  verify:\n    uses: {TRUSTED}@v1\n")
+    assert rule.apply(workspace) == []
+
+
 def test_self_hosted_runners_report_job_that_is_not_a_mapping(make_workspace) -> None:
     findings = runners_rule().apply(job_workspace(make_workspace, "  test: nope\n"))
     assert [finding.message for finding in findings] == [f"{WORKFLOW}: job test: is not a mapping"]
@@ -519,6 +557,22 @@ def test_self_hosted_runners_never_write_manual_jobs(make_workspace) -> None:
             {"allowed_runs_on": [["self-hosted"]], "runs_on": ["self-hosted"], "typo": 1},
             "unknown keys: typo",
         ),
+        *[
+            (
+                {
+                    "allowed_runs_on": [["self-hosted"]],
+                    "runs_on": ["self-hosted"],
+                    "trusted_workflows": items,
+                },
+                message,
+            )
+            for items, message in [
+                ([""], "must be a list of non-empty strings"),
+                (["a/b/.github/workflows/c.yml@v1"], "must not contain '@'"),
+                (["./.github/workflows/c.yml"], "must not be a local workflow"),
+                (["a/b/c.yml", "a/b/c.yml"], "duplicate 'trusted_workflows' item"),
+            ]
+        ],
     ],
 )
 def test_self_hosted_runners_reject_invalid_options(options, message) -> None:
