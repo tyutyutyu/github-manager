@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-06T01:45:14Z'
+updated_date: '2026-12-06T02:03:25Z'
 labels: []
 dependencies:
   - TASK-53
@@ -29,7 +30,7 @@ ordinal: 54000
 ## Context
 Háttér (megerősített terv, 2026-12-06): a `verify` workflow ma repónként másolt fájl (32 példány a személyes repókban), amelyek eltérnek egymástól, és nem módosíthatók központilag. A terv szerint egy közös, nyilvános `tyutyutyu/workflows` repó tartalmazza a `verify` reusable workflow-t, amely a verziófájlokból ismeri fel az eszközláncot, és a repó `task dev:verify` célját futtatja. Minden repó szó szerint azonos hívó fájlt kap (`.github/workflows/verify.yml`), amelyet a github-manager szállít `file_sync` szabállyal; minden repóspecifikus lépés a repó `dev:verify` céljába kerül. A bevezetés fokozatos: előbb két próbarepó, majd hullámokban a többi. Három repó a mátrixos workflow-ja miatt kivétel marad, és megtartja a saját workflow-ját.
 
-Ez a feladat teszi le a github-managerben a hívó szállításának alapját, úgy, hogy még egyetlen repóra se hasson. A `tyutyutyu/workflows` repó a feladat írásakor még nem létezik; a szabály bevezetési listája ezért üres marad, és a próbarepók felvétele külön, későbbi lépés.
+Ez a feladat teszi le a github-managerben a hívó szállításának alapját, úgy, hogy még egyetlen repóra se hasson. A `tyutyutyu/workflows` repó közös workflow-ja a feladat írásakor még nem készült el (ott TASK-1, TASK-2 és TASK-3 készíti el); a szabály bevezetési listája ezért üres marad, és a próbarepók felvétele külön, későbbi lépés.
 
 Meglévő minták:
 
@@ -66,8 +67,8 @@ A github-manager tartalmazza a közös verify hívó sablonját és a hozzá tar
 - `github-manager.toml`, új `[[rules]]` blokk az `actionlint-config` után:
   - `id = "verify-workflow"`, `type = "file_sync"`, `path = ".github/workflows/verify.yml"`, `source = "templates/verify.yml"`, `profiles = ["common"]`;
   - `only = []` (bevezetési lista: a szabály egyelőre egyetlen repóra sem hat);
-  - `exclude = ["tyutyutyu/dodu", "tyutyutyu/maven-mcp", "tyutyutyu-org/video-converter-cluster"]` (kivétel-repók: mátrixos workflow-juk miatt megtartják a sajátjukat);
-  - angol komment: mire való a hívó; az `only` a fokozatos bevezetés listája, amelyet a bevezetés végén törölni kell, hogy a szabály minden `common` repóra hasson a kivételeken kívül; az `exclude` a kivétel-repók egyetlen listája; a hivatkozott workflow-nak szerepelnie kell a `default-branch-ruleset` `reusable_workflow_checks` és a `private-self-hosted-runners` `trusted_workflows` beállításában is.
+  - `exclude = ["tyutyutyu/dodu", "tyutyutyu/maven-mcp", "tyutyutyu-org/video-converter-cluster", "tyutyutyu/workflows"]`: az első három a kivétel-repó (mátrixos workflow-juk miatt megtartják a sajátjukat); a `tyutyutyu/workflows` a közös workflow forrásrepója, amelynek `.github/workflows/verify.yml` fájlja maga a közös workflow, ezért a hívó felülírná;
+  - angol komment: mire való a hívó; az `only` a fokozatos bevezetés listája, amelyet a bevezetés végén törölni kell, hogy a szabály minden `common` repóra hasson a kivételeken kívül; az `exclude` a kivétel-repók egyetlen listája, kiegészítve a közös workflow forrásrepójával; a hivatkozott workflow-nak szerepelnie kell a `default-branch-ruleset` `reusable_workflow_checks` és a `private-self-hosted-runners` `trusted_workflows` beállításában is.
 - `github-manager.toml`, `default-branch-ruleset`: `reusable_workflow_checks = { "tyutyutyu/workflows/.github/workflows/verify.yml" = "verify" }`, és a szabály kommentjének frissítése (a megbízható hívó checkje `verify / verify`).
 - `github-manager.toml`, `private-self-hosted-runners`: `trusted_workflows = ["tyutyutyu/workflows/.github/workflows/verify.yml"]`, rövid angol kommenttel.
 - `renovate/default.json`: új `packageRules` elem közvetlenül a „Files kept in sync from a github-manager template” elem után:
@@ -117,7 +118,7 @@ A github-manager tartalmazza a közös verify hívó sablonját és a hozzá tar
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 A templates/verify.yml létezik, és a tartalma pontosan a leírásban megadott szöveg (--- kezdősor, három kommentsor, pull_request trigger, contents: read, egyetlen verify job a tyutyutyu/workflows verify workflow-jának @v1 hívásával)
-- [ ] #2 A github-manager.toml verify-workflow szabálya type = "file_sync", path = ".github/workflows/verify.yml", source = "templates/verify.yml", profiles = ["common"], only = [], és az exclude lista pontosan a három kivétel-repót tartalmazza OWNER/NAME alakban
+- [ ] #2 A github-manager.toml verify-workflow szabálya type = "file_sync", path = ".github/workflows/verify.yml", source = "templates/verify.yml", profiles = ["common"], only = [], és az exclude lista pontosan a három kivétel-repót és a tyutyutyu/workflows forrásrepót tartalmazza OWNER/NAME alakban
 - [ ] #3 A default-branch-ruleset szabály reusable_workflow_checks beállítása és a private-self-hosted-runners szabály trusted_workflows beállítása a tyutyutyu/workflows/.github/workflows/verify.yml hivatkozást tartalmazza, és a három szabály kommentje kölcsönösen hivatkozik egymásra
 - [ ] #4 A renovate/default.json érvényes JSON, és új packageRules eleme a tyutyutyu/workflows csomagnévre enabled: false értéket ad; a többi eleme változatlan
 - [ ] #5 A sablontesztek igazolják, hogy a hívóra a self_hosted_runners a trusted_workflows beállítással nem ad találatot, a repo_ruleset pedig a reusable_workflow_checks beállítással a verify / verify checket követeli meg
