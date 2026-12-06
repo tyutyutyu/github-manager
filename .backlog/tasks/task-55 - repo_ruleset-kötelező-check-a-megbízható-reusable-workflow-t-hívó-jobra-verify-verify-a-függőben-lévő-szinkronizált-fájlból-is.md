@@ -3,9 +3,10 @@ id: TASK-55
 title: >-
   repo_ruleset: kötelező check a megbízható reusable workflow-t hívó jobra
   (verify / verify), a függőben lévő szinkronizált fájlból is
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-06T01:45:12Z'
+updated_date: '2026-12-06T22:00:02Z'
 labels: []
 dependencies: []
 references:
@@ -112,22 +113,36 @@ Ahol a repó workflow-ja a beállításban megnevezett reusable workflow-t hívj
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 reusable_workflow_checks nélkül a repo_ruleset viselkedése változatlan: a meglévő tesztek módosítás nélkül zöldek
-- [ ] #2 Ha az alapértelmezett ág workflow-jában a verify nevű job a beállított reusable workflow-t hívja megfelelő pull_request triggerrel, a ruleset kötelező checkjei között a verify / <érték> szerepel, a verify nem
-- [ ] #3 Ha az alapértelmezett ágon sima verify job van, de a futás egy korábbi szabálya megbízható hívót írt ugyanabba vagy másik workflow-fájlba, a ruleset csak a verify / <érték> checket követeli meg
-- [ ] #4 A mátrixos hívó job, a szűrt trigger, a nem beállított workflow hívása és a ref nélküli uses nem számít megbízható hívónak; ilyenkor a mai eredmény és a mai üzenetek érvényesek
-- [ ] #5 A ruleset tartalma nem függ attól, hogy a repo_ruleset szabály a configban a hívót író szabály előtt vagy után áll, és a riport találatai a config sorrendjében maradnak
-- [ ] #6 Az auto-merge bekapcsol azon a compliance pull requesten is, amelynél a megkövetelt check a hívó formájú
-- [ ] #7 Az érvénytelen reusable_workflow_checks beállítás (required_workflow_check nélkül megadva, üres kulcs vagy érték, @-ot tartalmazó vagy ./-rel kezdődő kulcs) konfigurációs hiba
-- [ ] #8 A README repo_ruleset és Auto-merge szakasza leírja az új beállítást, a függő tartalom szerepét, az elsőbbséget és az átállás következményét
+- [x] #1 reusable_workflow_checks nélkül a repo_ruleset viselkedése változatlan: a meglévő tesztek módosítás nélkül zöldek
+- [x] #2 Ha az alapértelmezett ág workflow-jában a verify nevű job a beállított reusable workflow-t hívja megfelelő pull_request triggerrel, a ruleset kötelező checkjei között a verify / <érték> szerepel, a verify nem
+- [x] #3 Ha az alapértelmezett ágon sima verify job van, de a futás egy korábbi szabálya megbízható hívót írt ugyanabba vagy másik workflow-fájlba, a ruleset csak a verify / <érték> checket követeli meg
+- [x] #4 A mátrixos hívó job, a szűrt trigger, a nem beállított workflow hívása és a ref nélküli uses nem számít megbízható hívónak; ilyenkor a mai eredmény és a mai üzenetek érvényesek
+- [x] #5 A ruleset tartalma nem függ attól, hogy a repo_ruleset szabály a configban a hívót író szabály előtt vagy után áll, és a riport találatai a config sorrendjében maradnak
+- [x] #6 Az auto-merge bekapcsol azon a compliance pull requesten is, amelynél a megkövetelt check a hívó formájú
+- [x] #7 Az érvénytelen reusable_workflow_checks beállítás (required_workflow_check nélkül megadva, üres kulcs vagy érték, @-ot tartalmazó vagy ./-rel kezdődő kulcs) konfigurációs hiba
+- [x] #8 A README repo_ruleset és Auto-merge szakasza leírja az új beállítást, a függő tartalom szerepét, az elsőbbséget és az átállás következményét
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 A `uv run ruff format -q . && task verify` sikeres
-- [ ] #2 Egyik kezelt repóba sem történt írás (nem futott `task repos:fix`)
-- [ ] #3 A diff nem tartalmaz a feladathoz nem tartozó változást, ideiglenes fájlt vagy titkot
-- [ ] #4 A záró összefoglaló rögzíti a megváltozott viselkedést és a verifikáció eredményét
-- [ ] #5 A tervezési döntés natív Backlog-döntésként rögzítve és visszaolvasva (négy szakasz, accepted státusz)
-- [ ] #6 A github-manager.toml nem változott
+- [x] #1 A `uv run ruff format -q . && task verify` sikeres
+- [x] #2 Egyik kezelt repóba sem történt írás (nem futott `task repos:fix`)
+- [x] #3 A diff nem tartalmaz a feladathoz nem tartozó változást, ideiglenes fájlt vagy titkot
+- [x] #4 A záró összefoglaló rögzíti a megváltozott viselkedést és a verifikáció eredményét
+- [x] #5 A tervezési döntés natív Backlog-döntésként rögzítve és visszaolvasva (négy szakasz, accepted státusz)
+- [x] #6 A github-manager.toml nem változott
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Easy GitHub started implementation on feature/TASK-55-repo-ruleset-kotelezo-check-a-megbizhato-reusabl.
+
+Ellenőrzés (2026-12-06): uv run ruff format -q . && task verify sikeres (831 passed, 1 skipped – élő integrációs teszt; lefedettség ~99%). A meglévő tesztek nem módosultak (tests diff: csak hozzáadás). A decision-11 accepted, négy szakasszal visszaolvasva. github-manager.toml nem változott.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Új opcionális repo_ruleset beállítás: reusable_workflow_checks (reusable workflow hivatkozás ref nélkül → a checket adó job). A required_workflow_check nevű, a beállított workflow-t nem üres reffel, mátrix nélkül, megbízható pull_request triggerrel hívó job megbízható hívó; a szabály a függő tartalomban (alapértelmezett ág + a futás korábbi írásai) is keresi. Ha van ilyen, a kötelező workflow-check a '<check> / <job>' (pl. verify / verify), a sima check nem kerül be; ha nincs, a korábbi viselkedés változatlan. A motor a repo_ruleset szabályokat a többi után futtatja, a riport a config sorrendjét tartja; az auto-merge a hívó formájú checkkel is bekapcsol. Érvényesítés: tábla required_workflow_check nélkül, üres kulcs/érték, nem szöveg érték, @ vagy ./ a kulcsban, ${{ az értékben konfigurációs hiba. README (repo_ruleset, Auto-merge) frissítve, az átállás ablakának költségével; döntés: decision-11. Ellenőrzés: task verify sikeres, 831 passed, 1 skipped. Kockázat: az átállás alatt a repó többi nyitott PR-je várakozik; a beállítást a közös verify hívó feladata kapcsolja be a github-manager.toml-ban.
+<!-- SECTION:FINAL_SUMMARY:END -->
