@@ -165,10 +165,18 @@ class Rule(ABC):
     id: str
     exclude: list[str] = field(default_factory=list)
     profiles: list[str] = field(default_factory=lambda: [COMMON_PROFILE])
+    # None: no restriction; an empty list: the rule applies to no repository.
+    only: list[str] | None = None
 
     def applies_to(self, repo_name: str, full_name: str | None = None) -> bool:
         names = [repo_name] if full_name is None else [repo_name, full_name]
-        return not any(fnmatchcase(name, pattern) for pattern in self.exclude for name in names)
+
+        def matches(patterns: list[str]) -> bool:
+            return any(fnmatchcase(name, pattern) for pattern in patterns for name in names)
+
+        if self.only is not None and not matches(self.only):
+            return False
+        return not matches(self.exclude)
 
     @abstractmethod
     def apply(self, workspace: Workspace) -> list[Finding]:
@@ -183,6 +191,7 @@ class Rule(ABC):
             id=options.text("id", REQUIRED),
             exclude=options.text_list("exclude", []),
             profiles=_profile_names(options),
+            only=options.text_list("only", []) if options.has("only") else None,
         )
         options.finish()
         return rule

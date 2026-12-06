@@ -3,9 +3,10 @@ id: TASK-53
 title: >-
   Szabályok: only kulcs – a szabály csak a felsorolt repókra vonatkozik
   (fokozatos bevezetéshez)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-06T01:45:07Z'
+updated_date: '2026-12-06T02:21:26Z'
 labels: []
 dependencies: []
 references:
@@ -72,19 +73,33 @@ Minden szabály elfogad egy opcionális `only` kulcsot. Ha meg van adva, a szab�
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Hiányzó only kulcs mellett minden szabály viselkedése változatlan: a meglévő tesztek módosítás nélkül zöldek
-- [ ] #2 Megadott only mellett a szabály csak arra a repóra vonatkozik, amelynek a nevére vagy az OWNER/NAME alakjára legalább egy minta illik
-- [ ] #3 Az a repó, amelyre egy only és egy exclude minta is illik, kimarad a szabályból
-- [ ] #4 Az only = [] érvényes beállítás, és a szabály egyetlen repóra sem vonatkozik
-- [ ] #5 Az érvénytelen only érték (nem lista, üres szöveg, nem szöveg elem) konfigurációs hiba, amely megnevezi a szabály azonosítóját
-- [ ] #6 A README közös kulcsokat felsoroló táblázata és a github-manager.toml fejkommentje leírja az only kulcsot
+- [x] #1 Hiányzó only kulcs mellett minden szabály viselkedése változatlan: a meglévő tesztek módosítás nélkül zöldek
+- [x] #2 Megadott only mellett a szabály csak arra a repóra vonatkozik, amelynek a nevére vagy az OWNER/NAME alakjára legalább egy minta illik
+- [x] #3 Az a repó, amelyre egy only és egy exclude minta is illik, kimarad a szabályból
+- [x] #4 Az only = [] érvényes beállítás, és a szabály egyetlen repóra sem vonatkozik
+- [x] #5 Az érvénytelen only érték (nem lista, üres szöveg, nem szöveg elem) konfigurációs hiba, amely megnevezi a szabály azonosítóját
+- [x] #6 A README közös kulcsokat felsoroló táblázata és a github-manager.toml fejkommentje leírja az only kulcsot
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 A `uv run ruff format -q . && task verify` sikeres
-- [ ] #2 Egyik kezelt repóba sem történt írás (nem futott `task repos:fix`)
-- [ ] #3 A diff nem tartalmaz a feladathoz nem tartozó változást, ideiglenes fájlt vagy titkot
-- [ ] #4 A záró összefoglaló rögzíti a megváltozott viselkedést és a verifikáció eredményét
-- [ ] #5 A github-manager.toml egyetlen szabálya sem kapott only kulcsot
+- [x] #1 A `uv run ruff format -q . && task verify` sikeres
+- [x] #2 Egyik kezelt repóba sem történt írás (nem futott `task repos:fix`)
+- [x] #3 A diff nem tartalmaz a feladathoz nem tartozó változást, ideiglenes fájlt vagy titkot
+- [x] #4 A záró összefoglaló rögzíti a megváltozott viselkedést és a verifikáció eredményét
+- [x] #5 A github-manager.toml egyetlen szabálya sem kapott only kulcsot
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Easy GitHub started implementation on feature/TASK-53-szabalyok-only-kulcs-a-szabaly-csak-a-felsorolt.
+
+Finalization: workflow-owned `uv run ruff format -q . && task verify` exited 0 (793 passed, 1 skipped, coverage 99.37%, base.py 100%). Targeted run `uv run pytest tests/test_engine.py tests/test_config.py`: 148 passed. Existing tests unchanged (test diff is additions only). github-manager.toml: only header comment lines 3-4 changed, no rule has an `only` key. No managed repository was written.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Every rule now accepts an optional `only` key (list of non-empty shell globs, matched case-sensitively against the repo name and OWNER/NAME like `exclude`). Absent: behaviour unchanged. Set: the rule applies only to repositories matching at least one pattern, and `exclude` still skips. `only = []` applies the rule to no repository. Invalid values (non-list, empty string, non-string item) are config errors prefixed with `rule <id>:`. Implemented in `Rule` (`only` field, `from_options` using `Options.has`, `applies_to`); the engine's `_rule_applies` and the auto-merge check pick it up unchanged. Purpose: gradual rollout of the shared verify caller rule. Docs: README common-keys table row and github-manager.toml header comment. Tests: parametrized `applies_to` cases, a two-repo `process_repo` test, and config error tests. Verification: `task verify` passed (793 passed, 1 skipped, 99.37% coverage); targeted engine/config tests 148 passed. Risk: `only = []` silently disables a rule, documented in the README. No rule in github-manager.toml uses `only` yet; the verify caller rule is a separate task.
+<!-- SECTION:FINAL_SUMMARY:END -->
