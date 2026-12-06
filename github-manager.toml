@@ -1,7 +1,7 @@
 # Central rules for the repositories of every account in `owners` (users or organizations).
 # Archived repositories are always skipped; forks are skipped unless include_forks = true.
-# Patterns in `exclude` (global or per rule) are shell globs matched against the repo
-# name and against OWNER/NAME (e.g. "tyutyutyu-org/legacy-*").
+# Patterns in `exclude` (global or per rule) and in a rule's `only` are shell globs matched
+# against the repo name and against OWNER/NAME (e.g. "tyutyutyu-org/legacy-*").
 
 owners = ["tyutyutyu", "tyutyutyu-org"]
 exclude = [

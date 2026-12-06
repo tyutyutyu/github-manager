@@ -168,3 +168,17 @@ def test_invalid_rule_profiles_are_config_errors(value, message) -> None:
     rules = [{**RULES[0], "profiles": value}]
     with pytest.raises(ConfigError, match=f"rule gi: .*{message}|{message}"):
         parse_config({"owners": ["me"], "rules": rules}, Path())
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        ("app", "'only' must be of type list"),
+        ([""], "'only' must be a list of non-empty strings"),
+        ([1], "'only' must be a list of non-empty strings"),
+    ],
+)
+def test_invalid_rule_only_values_are_config_errors(value, message) -> None:
+    rules = [{**RULES[0], "only": value}]
+    with pytest.raises(ConfigError, match=f"rule gi: {message}"):
+        parse_config({"owners": ["me"], "rules": rules}, Path())

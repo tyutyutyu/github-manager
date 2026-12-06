@@ -101,6 +101,26 @@ def test_rule_exclude_matches_full_name() -> None:
     assert rule.applies_to("app", "owner/app")
 
 
+@pytest.mark.parametrize(
+    ("keys", "full_name", "applies"),
+    [
+        ({}, "org/app", True),
+        ({"only": ["app"]}, "org/app", True),
+        ({"only": ["other", "ap*"]}, "org/app", True),
+        ({"only": ["org/*"]}, "org/app", True),
+        ({"only": ["org/*"]}, "owner/app", False),
+        ({"only": ["App"]}, "org/app", False),
+        ({"only": ["app"], "exclude": ["org/*"]}, "org/app", False),
+        ({"only": ["org/*"], "exclude": ["app"]}, "org/app", False),
+        ({"only": ["app"], "exclude": ["other"]}, "org/app", True),
+        ({"only": []}, "org/app", False),
+    ],
+)
+def test_rule_only_limits_the_repositories(keys, full_name, applies) -> None:
+    rule = RequiredLines.from_options({"id": "x", "path": "p", "lines": "a", **keys}, Path())
+    assert rule.applies_to("app", full_name) is applies
+
+
 def test_check_reports_without_writing(fake_github) -> None:
     fake_github.add_repo("app", {".gitignore": "dist/\n"})
     report = process_repo(fake_github, CONFIG, repo_named(fake_github, "app"), fix=False)
@@ -1276,6 +1296,21 @@ def test_rules_run_only_on_repositories_of_their_profile(fake_github) -> None:
 
     assert finding_ids(workspace) == ["only-workspace"]
     assert finding_ids(common) == ["only-common"]
+
+
+def test_rule_with_only_reports_only_on_listed_repositories(fake_github) -> None:
+    rule = RequiredLines.from_options(
+        {"id": "pilot", "path": ".gitignore", "lines": ".env", "only": ["pilot-*"]}, Path()
+    )
+    config = Config(owners=["owner"], rules=[rule])
+    fake_github.add_repo("pilot-app", {})
+    fake_github.add_repo("plain", {})
+
+    listed = process_repo(fake_github, config, repo_named(fake_github, "pilot-app"), fix=False)
+    other = process_repo(fake_github, config, repo_named(fake_github, "plain"), fix=False)
+
+    assert finding_ids(listed) == ["pilot"]
+    assert finding_ids(other) == []
 
 
 def test_conflicting_profiles_are_an_error_and_other_repositories_continue(fake_github) -> None:

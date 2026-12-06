@@ -84,6 +84,7 @@ Every rule also takes these keys:
 | --- | --- | --- | --- | --- |
 | `id` | string | yes | | rule id shown in findings |
 | `exclude` | list of strings | no | `[]` | shell globs of repositories the rule skips |
+| `only` | list of strings | no | none | shell globs matched like `exclude`. Absent: no restriction. Set: the rule applies only to repositories matching at least one glob, and `exclude` still skips. `[]`: the rule applies to no repository |
 | `profiles` | list of strings | no | `["common"]` | [profiles](#profiles) the rule applies to; not empty, no duplicates, every name defined |
 
 ### `required_lines`
