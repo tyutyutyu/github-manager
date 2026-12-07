@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Self
 
 from github_manager.rules.base import Finding, FindingKind, Options, Rule, Workspace
-from github_manager.rules.workflows import _workflow_check_problem
+from github_manager.rules.workflows import _trusted_caller_checks, _workflow_check_problem
 
 RULESET_PREFIX = "github-manager: "
 RULESETS_UNAVAILABLE = (
@@ -30,6 +30,13 @@ class RepoRuleset(Rule):
     checks only when a workflow on the default branch certainly runs it on pull requests
     (see `workflow_check_problem`); otherwise a manual finding says what is missing, because
     a required check that never reports blocks every merge.
+
+    `reusable_workflow_checks` maps a reusable workflow (the `uses` value without its ref) to the
+    job of that workflow that is the check. A job named `required_workflow_check` that calls such a
+    workflow (non-empty ref, no matrix, a reliable `pull_request` trigger) is a trusted caller; it
+    is looked for in the pending content (the default branch plus the writes of earlier rules).
+    Where one exists, the required workflow checks are the callers' `<check> / <job>` and the
+    plain `required_workflow_check` is not required.
     """
 
     type_name: ClassVar[str] = "repo_ruleset"
@@ -37,6 +44,7 @@ class RepoRuleset(Rule):
     required_status_checks: dict[str, list[str]] = field(default_factory=dict)
     strict_required_status_checks: bool = False
     required_workflow_check: str | None = None
+    reusable_workflow_checks: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def _build(cls, options: Options, base_dir: Path, **common: Any) -> Self:
@@ -53,10 +61,16 @@ class RepoRuleset(Rule):
                     f"'required_status_checks' {pattern!r} must be a non-empty list "
                     "of non-empty strings"
                 )
+        required_workflow_check = options.text("required_workflow_check", None)
+        callers_given = options.has("reusable_workflow_checks")
+        callers = _reusable_workflow_checks(
+            options.table("reusable_workflow_checks", {}), required_workflow_check, callers_given
+        )
         return cls(
             required_status_checks=checks,
             strict_required_status_checks=options.flag("strict_required_status_checks", False),
-            required_workflow_check=options.text("required_workflow_check", None),
+            required_workflow_check=required_workflow_check,
+            reusable_workflow_checks=callers,
             **common,
         )
 
@@ -81,7 +95,7 @@ class RepoRuleset(Rule):
         Also None when the rule has no `required_workflow_check`: use `requires_workflow_check`
         to ask whether the check is required.
         """
-        if self.required_workflow_check is None:
+        if self.required_workflow_check is None or self._caller_checks(workspace):
             return None
         return _workflow_check_problem(
             workspace, self.required_workflow_check, workspace.default_branch
@@ -98,11 +112,19 @@ class RepoRuleset(Rule):
             and self.workflow_check_problem(workspace) is None
         )
 
-    def _checks(self, full_name: str, workflow_check: bool) -> list[str]:
-        checks = set(self.checks_for(full_name))
-        if workflow_check and self.required_workflow_check is not None:
-            checks.add(self.required_workflow_check)
-        return sorted(checks)
+    def _caller_checks(self, workspace: Workspace) -> list[str]:
+        """The checks of the trusted reusable workflow callers in the pending content."""
+        if self.required_workflow_check is None:
+            return []
+        return _trusted_caller_checks(
+            workspace,
+            self.required_workflow_check,
+            self.reusable_workflow_checks,
+            workspace.default_branch,
+        )
+
+    def _checks(self, full_name: str, workflow_checks: list[str]) -> list[str]:
+        return sorted({*self.checks_for(full_name), *workflow_checks})
 
     def payload(self, full_name: str, checks: list[str] | None = None) -> dict[str, Any]:
         """The ruleset body; `checks` defaults to the matching globs' checks."""
@@ -144,8 +166,10 @@ class RepoRuleset(Rule):
 
     def apply(self, workspace: Workspace) -> list[Finding]:
         problem = self.workflow_check_problem(workspace)
-        valid = self.required_workflow_check is not None and problem is None
-        checks = self._checks(workspace.full_name, valid)
+        workflow_checks = self._caller_checks(workspace)
+        if not workflow_checks and self.required_workflow_check is not None and problem is None:
+            workflow_checks = [self.required_workflow_check]
+        checks = self._checks(workspace.full_name, workflow_checks)
         findings = self._sync(workspace, checks)
         if problem:
             message = f"required check {self.required_workflow_check} is not added: {problem}"
@@ -178,6 +202,26 @@ class RepoRuleset(Rule):
         return [
             Finding(self.id, f"ruleset {self.ruleset_name} is outdated", kind=FindingKind.DIRECT)
         ]
+
+
+def _reusable_workflow_checks(
+    table: dict[str, Any], check: str | None, given: bool
+) -> dict[str, str]:
+    """The validated `reusable_workflow_checks` table: workflow reference to the check job."""
+    if given and check is None:
+        raise ValueError("'reusable_workflow_checks' needs 'required_workflow_check'")
+    for workflow, job in table.items():
+        if not workflow or "@" in workflow or workflow.startswith("./"):
+            raise ValueError(
+                f"'reusable_workflow_checks' key {workflow!r} must be a non-empty workflow "
+                "reference without '@' (no ref) and not a local workflow"
+            )
+        if not isinstance(job, str) or not job or "${{" in job:
+            raise ValueError(
+                f"'reusable_workflow_checks' {workflow!r} must be a non-empty job name "
+                "without an expression"
+            )
+    return dict(table)
 
 
 def ruleset_matches(current: Any, wanted: Any) -> bool:

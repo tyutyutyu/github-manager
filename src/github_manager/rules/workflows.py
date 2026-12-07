@@ -478,6 +478,61 @@ def _workflow_check_problem(workspace: Workspace, check: str, branch: str) -> st
     return max(problems, key=lambda problem: problem.stage).message
 
 
+def _trusted_caller_checks(
+    workspace: Workspace, check: str, callers: dict[str, str], branch: str
+) -> list[str]:
+    """The sorted, distinct checks of the trusted reusable workflow callers, pending files included.
+
+    Reads the workflow files as they will be after the run's earlier writes. A file holds a
+    trusted caller when its `pull_request` trigger runs the check reliably (the same conditions
+    as `_workflow_check_problem`) and a job reporting exactly `check` calls, with a non-empty
+    ref and without a matrix, one of the `callers` workflows (the `uses` value without its ref);
+    the check is `<check> / <the job the caller maps to>`.
+    """
+    if not callers:
+        return []
+    listed = workspace.paths(WORKFLOWS_DIR)
+    if listed is None:
+        return []
+    found = set()
+    for path in _workflow_files(listed):
+        text = workspace.read(path)
+        if text is not None:
+            found.update(_trusted_caller_file_checks(text, check, callers, branch))
+    return sorted(found)
+
+
+def _has_matrix(strategy: Any) -> bool:
+    """True when the `strategy` node holds a matrix, or is not a mapping that can be read."""
+    fields = _mapping(strategy)
+    return fields is None or "matrix" in fields
+
+
+def _trusted_caller_file_checks(
+    text: str, check: str, callers: dict[str, str], branch: str
+) -> list[str]:
+    root, error = _compose(text)
+    jobs = _jobs_of(root) if error is None else None
+    if root is None or jobs is None:
+        return []
+    # PyYAML (YAML 1.1) loads the key `on` as True, but the node holds the text.
+    _, trigger = _entry(root, "on")
+    found, filters = _pull_request_trigger(trigger)
+    if not found or _filter_problem(filters, branch) is not None:
+        return []
+    checks = []
+    for job_id, job in jobs.items():
+        fields = _mapping(job)
+        if fields is None or (_text(fields["name"]) if "name" in fields else job_id) != check:
+            continue
+        if "strategy" in fields and _has_matrix(fields["strategy"]):
+            continue
+        workflow, separator, ref = (_text(fields.get("uses")) or "").rpartition("@")
+        if separator and ref and workflow in callers:
+            checks.append(f"{check} / {callers[workflow]}")
+    return checks
+
+
 def _file_problem(text: str, check: str, branch: str) -> _Problem | None:
     root, error = _compose(text)
     if error is not None:
