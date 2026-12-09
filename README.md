@@ -580,6 +580,10 @@ task dev:format                          # format and apply safe lint fixes
 task version-bump -- patch|minor|major   # bump the version via uv
 ```
 
+`task verify` starts with a smoke test (`task dev:smoke`) of the start command that `enforce.yml`
+uses, `uv run --locked --no-dev github-manager --help`, before the development dependencies are
+installed.
+
 ### Integration test
 
 `tests/test_integration_github.py` runs the compliance pull request lifecycle (created, updated
