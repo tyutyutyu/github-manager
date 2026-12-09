@@ -39,6 +39,11 @@
       "enabled": false
     },
     {
+      "description": "The shared workflows are referenced by their moving major tag on purpose (the caller files are kept in sync by github-manager): no digest pin, no update pull request",
+      "matchPackageNames": ["tyutyutyu/workflows"],
+      "enabled": false
+    },
+    {
       "description": "Group all Kotlin Gradle plugins and artifacts with the Kotlin monorepo, also those without a source URL (e.g. org.jetbrains.kotlin.plugin.compose)",
       "matchPackageNames": ["/^org\\.jetbrains\\.kotlin[.:]/"],
       "groupName": "kotlin monorepo"

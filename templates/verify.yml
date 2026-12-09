@@ -1,0 +1,15 @@
+---
+# Managed by github-manager (file_sync): do not edit here, change
+# templates/verify.yml in the github-manager repository instead.
+# Everything specific to this repository belongs in its `task dev:verify`.
+name: verify
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: tyutyutyu/workflows/.github/workflows/verify.yml@v1

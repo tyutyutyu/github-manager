@@ -67,6 +67,62 @@ def test_template_pins_actions_and_needs_no_secrets(template) -> None:
     assert "contents: read" in template_text
 
 
+CALLER_TEMPLATE = TEMPLATES / "verify.yml"
+CALLER_PATH = ".github/workflows/verify.yml"
+CALLEE = "tyutyutyu/workflows/.github/workflows/verify.yml"
+
+
+def test_caller_template_passes_self_hosted_runners_with_trusted_workflow(make_workspace) -> None:
+    text = CALLER_TEMPLATE.read_text(encoding="utf-8")
+    rule = SelfHostedRunners.from_options(
+        {
+            "id": "sh",
+            "allowed_runs_on": [["self-hosted"]],
+            "runs_on": ["self-hosted"],
+            "trusted_workflows": [CALLEE],
+        },
+        Path(),
+    )
+    workspace = make_workspace({CALLER_PATH: text}, settings={"visibility": "private"})
+
+    assert rule.apply(workspace) == []
+    assert workspace.files == {CALLER_PATH: text}
+
+
+def test_caller_template_requires_the_verify_verify_check(make_workspace) -> None:
+    text = CALLER_TEMPLATE.read_text(encoding="utf-8")
+    rule = RepoRuleset.from_options(
+        {
+            "id": "dr",
+            "required_workflow_check": "verify",
+            "reusable_workflow_checks": {CALLEE: "verify"},
+        },
+        Path(),
+    )
+    workspace = make_workspace({CALLER_PATH: text}, rulesets=[])
+
+    rule.apply(workspace)
+
+    ((_, _, payload),) = workspace.ruleset_changes
+    (checks,) = [
+        item["parameters"]["required_status_checks"]
+        for item in payload["rules"]
+        if item["type"] == "required_status_checks"
+    ]
+    assert [check["context"] for check in checks] == ["verify / verify"]
+
+
+def test_caller_template_is_a_plain_pull_request_call_of_the_shared_workflow() -> None:
+    text = CALLER_TEMPLATE.read_text(encoding="utf-8")
+    workflow = yaml.safe_load(text)
+
+    assert workflow[True] == {"pull_request": None}
+    assert list(workflow["jobs"]) == ["verify"]
+    assert workflow["jobs"]["verify"] == {"uses": f"{CALLEE}@v1"}
+    assert "contents: read" in text
+    assert "secrets" not in text
+
+
 def _manifest_consistency_script() -> str:
     source, _ = SYNCED_WORKFLOWS["workspace"]
     workflow = yaml.safe_load(source.read_text(encoding="utf-8"))
