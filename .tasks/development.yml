@@ -48,8 +48,15 @@ tasks:
     cmds:
       - uv build --clear
 
+  smoke:
+    cmds:
+      # Runs first in verify, in a fresh environment, before the development dependencies are installed.
+      # Keep these uv options identical to the "Apply rules" step in enforce.yml.
+      - uv run --locked --no-dev github-manager --help
+
   verify:
     cmds:
+      - task: smoke
       - task: install
       - task: format-check
       - task: lint
