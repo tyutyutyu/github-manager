@@ -437,6 +437,38 @@ with the next `fix` run. Reading it needs a token that sees easy-github (see
 written. The workflow file is excluded from Renovate in the managed repositories, like the
 backlog one (`renovate/default.json`).
 
+### Common profile verify workflow
+
+The `verify-workflow` `file_sync` rule delivers `.github/workflows/verify.yml`, kept identical
+to `templates/verify.yml`, to `common` profile repositories. The file is a caller: its single
+`verify` job runs on every pull request and calls the shared `verify` workflow of the
+`tyutyutyu/workflows` repository by its moving major tag
+(`tyutyutyu/workflows/.github/workflows/verify.yml@v1`). The shared workflow runs the
+repository's `task dev:verify`, so everything specific to a repository belongs in that task,
+not in the caller.
+
+- **Rollout:** the rule has `only = []`, so it applies to no repository yet. Repositories are
+  added to `only` one by one; at the end of the rollout the `only` line is deleted and the rule
+  applies to every `common` repository except the excluded ones.
+- **Exceptions:** the `exclude` list is the single list of the exception repositories
+  (`tyutyutyu/dodu`, `tyutyutyu/maven-mcp`, `tyutyutyu-org/video-converter-cluster`), which keep
+  their own matrix workflow, plus `tyutyutyu/workflows`, whose `verify.yml` is the shared
+  workflow itself.
+- **Required check:** the `default-branch-ruleset` rule lists the shared workflow in
+  `reusable_workflow_checks`, so a repository with the caller requires `verify / verify` (see
+  [`repo_ruleset`](#repo_ruleset)), also while the caller is still only in the pending
+  compliance pull request.
+- **Runner:** the caller has no `runs-on` (the shared workflow picks the runner), so
+  `private-self-hosted-runners` lists the shared workflow in `trusted_workflows` and accepts
+  the job (see [`self_hosted_runners`](#self_hosted_runners)).
+- **Renovate:** the managed repositories do not update the reference: the shared Renovate
+  preset (`renovate/default.json`) disables the `tyutyutyu/workflows` package with a
+  `packageRules` entry. It matches by package name, not by file name, because the exception
+  repositories use the same file path for their own workflow.
+
+The workflow must be listed in the `verify-workflow` rule, `reusable_workflow_checks` and
+`trusted_workflows` alike; the comments in `github-manager.toml` cross-reference them.
+
 ## Auto-merge
 
 With `auto_merge = true` (top-level key, default `false`), `fix` turns on **squash

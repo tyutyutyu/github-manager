@@ -113,6 +113,11 @@ required_status_checks = {}
 # `branches` filter skips the default branch, or one whose `types` filter leaves out
 # opened, synchronize or reopened. Case matters.
 required_workflow_check = "verify"
+# The trusted caller of the shared verify workflow (rule verify-workflow) reports
+# `verify / verify`; it replaces the plain check where such a caller exists, also from the
+# pending synced file. The workflow must also be in trusted_workflows of
+# private-self-hosted-runners.
+reusable_workflow_checks = { "tyutyutyu/workflows/.github/workflows/verify.yml" = "verify" }
 strict_required_status_checks = true
 exclude = []
 profiles = ["common", "workspace", "backlog"]
@@ -154,6 +159,10 @@ runs_on = ["self-hosted"]
 # stack, so it must run on zhukov. A new custom label must also be added to
 # templates/actionlint.yaml (rule actionlint-config).
 workflow_runs_on = { ".github/workflows/deploy.yml" = ["self-hosted", "zhukov"] }
+# Reusable workflows whose callers have no runs-on of their own (the called workflow picks
+# the runner). Keep in step with rule verify-workflow and reusable_workflow_checks of
+# default-branch-ruleset.
+trusted_workflows = ["tyutyutyu/workflows/.github/workflows/verify.yml"]
 exclude = []
 profiles = ["common", "workspace", "backlog"]
 
@@ -168,6 +177,30 @@ path = ".github/actionlint.yaml"
 source = "templates/actionlint.yaml"
 profiles = ["common"]
 exclude = []
+
+[[rules]]
+id = "verify-workflow"
+type = "file_sync"
+# Caller of the shared verify workflow in tyutyutyu/workflows: every repository gets the same
+# file, and everything specific to a repository belongs in its `task dev:verify`. The
+# workflow must also be in reusable_workflow_checks of default-branch-ruleset and in
+# trusted_workflows of private-self-hosted-runners.
+path = ".github/workflows/verify.yml"
+source = "templates/verify.yml"
+profiles = ["common"]
+# Gradual rollout list: the rule applies only to these repositories. Delete this line at the
+# end of the rollout so that the rule applies to every common repository except the
+# excluded ones.
+only = []
+# The single list of the exception repositories (their matrix workflow keeps its own
+# verify.yml), plus the source repository of the shared workflow, whose verify.yml is the
+# shared workflow itself and would be overwritten by the caller.
+exclude = [
+  "tyutyutyu/dodu",
+  "tyutyutyu/maven-mcp",
+  "tyutyutyu-org/video-converter-cluster",
+  "tyutyutyu/workflows",
+]
 
 [[rules]]
 id = "sonarqube-workflow"
