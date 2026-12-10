@@ -191,7 +191,7 @@ profiles = ["common"]
 # Gradual rollout list: the rule applies only to these repositories. Delete this line at the
 # end of the rollout so that the rule applies to every common repository except the
 # excluded ones.
-only = []
+only = ["tyutyutyu-org/photo-backup", "tyutyutyu/github-manager"]
 # The single list of the exception repositories (their matrix workflow keeps its own
 # verify.yml), plus the source repository of the shared workflow, whose verify.yml is the
 # shared workflow itself and would be overwritten by the caller.
