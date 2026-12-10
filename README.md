@@ -447,8 +447,8 @@ to `templates/verify.yml`, to `common` profile repositories. The file is a calle
 repository's `task dev:verify`, so everything specific to a repository belongs in that task,
 not in the caller.
 
-- **Rollout:** the rule has `only = []`, so it applies to no repository yet. Repositories are
-  added to `only` one by one; at the end of the rollout the `only` line is deleted and the rule
+- **Rollout:** the rule applies only to the repositories in its `only` list. Repositories are
+  added to `only` gradually; at the end of the rollout the `only` line is deleted and the rule
   applies to every `common` repository except the excluded ones.
 - **Exceptions:** the `exclude` list is the single list of the exception repositories
   (`tyutyutyu/dodu`, `tyutyutyu/maven-mcp`, `tyutyutyu-org/video-converter-cluster`), which keep
