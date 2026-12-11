@@ -4,6 +4,8 @@ from pathlib import Path
 import pytest
 
 from github_manager.rules import (
+    RULE_TYPES,
+    AgentFiles,
     FileSync,
     Finding,
     FindingKind,
@@ -342,3 +344,106 @@ def test_required_files_rejects_invalid_options(options, message) -> None:
 def test_required_files_accepts_dotted_names() -> None:
     rule = RequiredFiles.from_options({"id": "rf", "paths": ["..hidden", "a/.b"]}, Path())
     assert rule.paths == ["..hidden", "a/.b"]
+
+
+# --- agent_files -------------------------------------------------------------
+
+
+def agent_files(max_bytes: int = 20) -> AgentFiles:
+    return AgentFiles.from_options({"id": "af", "max_bytes": max_bytes}, Path())
+
+
+def over_limit(size: int, limit: int) -> Finding:
+    message = f"AGENTS.md: {size} bytes, over the {limit} byte limit"
+    return Finding("af", message, kind=FindingKind.MANUAL)
+
+
+CLAUDE_MISSING = Finding("af", "CLAUDE.md: missing")
+CLAUDE_DIFFERS = Finding(
+    "af", "CLAUDE.md: content is not exactly @AGENTS.md", kind=FindingKind.MANUAL
+)
+
+
+def test_agent_files_is_registered() -> None:
+    assert RULE_TYPES["agent_files"] is AgentFiles
+
+
+@pytest.mark.parametrize("files", [{}, {"CLAUDE.md": "other\n"}, {"docs/AGENTS.md": "x" * 99}])
+def test_agent_files_without_root_agents_md_is_compliant(make_workspace, files) -> None:
+    workspace = make_workspace(files)
+    assert agent_files().apply(workspace) == []
+    assert workspace.files == files
+
+
+@pytest.mark.parametrize("content", ["x" * 20, "é" * 10])
+def test_agent_files_at_the_limit_has_no_finding(make_workspace, content) -> None:
+    workspace = make_workspace({"AGENTS.md": content, "CLAUDE.md": "@AGENTS.md\n"})
+    assert agent_files(20).apply(workspace) == []
+
+
+@pytest.mark.parametrize("content", ["x" * 21, "é" * 10 + "x"])
+def test_agent_files_over_the_limit_is_manual_and_nothing_is_written(
+    make_workspace, content
+) -> None:
+    files = {"AGENTS.md": content, "CLAUDE.md": "@AGENTS.md\n"}
+    workspace = make_workspace(files)
+    assert agent_files(20).apply(workspace) == [over_limit(21, 20)]
+    assert workspace.files == files
+
+
+def test_agent_files_writes_missing_claude_md(make_workspace) -> None:
+    workspace = make_workspace({"AGENTS.md": "rules\n"})
+    assert agent_files().apply(workspace) == [CLAUDE_MISSING]
+    assert workspace.files == {"AGENTS.md": "rules\n", "CLAUDE.md": "@AGENTS.md\n"}
+    assert agent_files().apply(workspace) == []
+
+
+def test_agent_files_empty_agents_md_still_needs_claude_md(make_workspace) -> None:
+    assert agent_files().apply(make_workspace({"AGENTS.md": ""})) == [CLAUDE_MISSING]
+
+
+@pytest.mark.parametrize("claude", ["@AGENTS.md", "@AGENTS.md\n", "@AGENTS.md\r\n"])
+def test_agent_files_accepts_claude_md_pointer(make_workspace, claude) -> None:
+    files = {"AGENTS.md": "rules\n", "CLAUDE.md": claude}
+    workspace = make_workspace(files)
+    assert agent_files().apply(workspace) == []
+    assert workspace.files == files
+
+
+@pytest.mark.parametrize("claude", ["", "# Rules\n", "@AGENTS.md\nmore\n", "@agents.md\n"])
+def test_agent_files_other_claude_md_is_manual_and_not_overwritten(make_workspace, claude) -> None:
+    files = {"AGENTS.md": "rules\n", "CLAUDE.md": claude}
+    workspace = make_workspace(files)
+    assert agent_files().apply(workspace) == [CLAUDE_DIFFERS]
+    assert workspace.files == files
+
+
+def test_agent_files_reports_size_and_claude_md_independently(make_workspace) -> None:
+    missing = make_workspace({"AGENTS.md": "x" * 21})
+    assert agent_files(20).apply(missing) == [over_limit(21, 20), CLAUDE_MISSING]
+    assert missing.files["CLAUDE.md"] == "@AGENTS.md\n"
+
+    differs = make_workspace({"AGENTS.md": "x" * 21, "CLAUDE.md": "other\n"})
+    assert agent_files(20).apply(differs) == [over_limit(21, 20), CLAUDE_DIFFERS]
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        ({}, "missing required key 'max_bytes'"),
+        ({"max_bytes": "16384"}, "'max_bytes' must be of type int"),
+        ({"max_bytes": 1.5}, "'max_bytes' must be of type int"),
+        ({"max_bytes": True}, "'max_bytes' must be of type int"),
+        ({"max_bytes": False}, "'max_bytes' must be of type int"),
+        ({"max_bytes": 0}, "'max_bytes' must be at least 1"),
+        ({"max_bytes": -1}, "'max_bytes' must be at least 1"),
+        ({"max_bytes": 1, "typo": 1}, "unknown keys: typo"),
+    ],
+)
+def test_agent_files_rejects_invalid_options(options, message) -> None:
+    with pytest.raises(ValueError, match=re.escape(message)):
+        AgentFiles.from_options({"id": "af", **options}, Path())
+
+
+def test_agent_files_accepts_the_smallest_limit() -> None:
+    assert agent_files(1).max_bytes == 1

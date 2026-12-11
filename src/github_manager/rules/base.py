@@ -131,6 +131,13 @@ class Options:
     def flag(self, key: str, default: bool) -> bool:
         return self._take(key, bool, default)
 
+    def integer(self, key: str, default: Any) -> int:
+        value = self._take(key, int, default)
+        # `bool` is a subclass of `int`, but `true` is not a number in TOML.
+        if isinstance(value, bool):
+            raise ValueError(f"{key!r} must be of type int")
+        return value
+
     def table(self, key: str, default: Any) -> dict[str, Any]:
         return dict(self._take(key, dict, default))
 

@@ -77,6 +77,7 @@ without the switch.
 | [`default_branch_push_only`](#default_branch_push_only) | a workflow runs only on pushes to the default branch | report only |
 | [`self_hosted_runners`](#self_hosted_runners) | private workflows run on allowed self-hosted runners | pull request |
 | [`workspace_members`](#workspace_members) | the repositories listed in `workspace.yaml` exist | report only |
+| [`agent_files`](#agent_files) | `AGENTS.md` stays small and has a `CLAUDE.md` pointing to it | pull request / report only |
 
 Every rule also takes these keys:
 
@@ -284,6 +285,24 @@ owners missing from the table are not checked, and every key must be listed in `
 
 **Reported as manual:** a file listed in `required_files` that does not exist (one
 finding per missing file).
+
+### `agent_files`
+
+**Checks:** the root `AGENTS.md` is at most `max_bytes` bytes (UTF-8), and a root
+`CLAUDE.md` next to it contains exactly `@AGENTS.md` (surrounding whitespace is ignored).
+A repository without `AGENTS.md` complies; nested files are not checked.
+
+**Options:**
+
+| Key | Type | Required | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `max_bytes` | integer | yes | | largest allowed size of `AGENTS.md` in bytes, at least `1`, e.g. `16384` |
+
+**Fix:** creates a missing `CLAUDE.md` with the line `@AGENTS.md`; an existing file is
+never overwritten.
+
+**Reported as manual:** an `AGENTS.md` over `max_bytes` (the finding names its size and the
+limit) and a `CLAUDE.md` with any other content.
 
 ### `default_branch_push_only`
 

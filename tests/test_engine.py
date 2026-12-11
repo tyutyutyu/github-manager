@@ -16,6 +16,7 @@ from github_manager.engine import (
 )
 from github_manager.github import GitHubError
 from github_manager.rules import (
+    AgentFiles,
     BranchStrategy,
     DefaultBranchPushOnly,
     FileSync,
@@ -826,6 +827,39 @@ def test_required_files_present_is_compliant(fake_github) -> None:
     report = process_repo(fake_github, config, repo_named(fake_github, "app"), fix=True)
     assert report.outcome is Outcome.COMPLIANT
     assert not [call for call in fake_github.calls if call.startswith(WRITE_CALLS)]
+
+
+AGENT_FILES_RULE = AgentFiles.from_options({"id": "af", "max_bytes": 20}, Path())
+
+
+def test_agent_files_missing_claude_md_goes_into_pull_request(fake_github) -> None:
+    config = Config(owners=["owner"], rules=[AGENT_FILES_RULE])
+    name = fake_github.add_repo("app", {"AGENTS.md": "rules\n"})
+
+    report = process_repo(fake_github, config, repo_named(fake_github, "app"), fix=True)
+    assert report.outcome is Outcome.PR_CREATED
+    assert fake_github.files_at(name, config.branch) == {
+        "AGENTS.md": "rules\n",
+        "CLAUDE.md": "@AGENTS.md\n",
+    }
+    assert fake_github.files_at(name, "main") == {"AGENTS.md": "rules\n"}
+
+
+def test_agent_files_oversized_agents_md_is_manual_and_never_written(fake_github) -> None:
+    config = Config(owners=["owner"], rules=[AGENT_FILES_RULE])
+    files = {"AGENTS.md": "x" * 21, "CLAUDE.md": "@AGENTS.md\n"}
+    name = fake_github.add_repo("app", files)
+
+    for fix in (False, True):
+        report = process_repo(fake_github, config, repo_named(fake_github, "app"), fix=fix)
+        assert report.outcome is Outcome.NEEDS_FIX
+        assert [finding.message for finding in report.manual_findings] == [
+            "AGENTS.md: 21 bytes, over the 20 byte limit"
+        ]
+        assert report.diffs == []
+    assert not [call for call in fake_github.calls if call.startswith(WRITE_CALLS)]
+    assert fake_github.pulls[name] == {}
+    assert fake_github.files_at(name, "main") == files
 
 
 PUSH_ONLY_RULE = DefaultBranchPushOnly.from_options(

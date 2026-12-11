@@ -14,7 +14,7 @@ from github_manager.rules.base import (
     Rule,
     Workspace,
 )
-from github_manager.rules.files import FileSync, RequiredFiles, RequiredLines
+from github_manager.rules.files import AgentFiles, FileSync, RequiredFiles, RequiredLines
 from github_manager.rules.renovate import RenovatePreset
 from github_manager.rules.ruleset import RepoRuleset, ruleset_matches
 from github_manager.rules.settings import BranchStrategy, RepoSettings, RepoVisibility
@@ -25,6 +25,7 @@ __all__ = [
     "NOT_READABLE",
     "REQUIRED",
     "RULE_TYPES",
+    "AgentFiles",
     "BranchStrategy",
     "DefaultBranchPushOnly",
     "FileSync",
@@ -58,5 +59,6 @@ RULE_TYPES: dict[str, type[Rule]] = {
         DefaultBranchPushOnly,
         SelfHostedRunners,
         WorkspaceMembers,
+        AgentFiles,
     )
 }
