@@ -269,6 +269,17 @@ type = "workspace_members"
 profiles = ["workspace"]
 exclude = []
 
+[[rules]]
+id = "agent-files"
+type = "agent_files"
+# Reports ([manual]) a root AGENTS.md larger than max_bytes and a root CLAUDE.md that does
+# not contain exactly `@AGENTS.md`; adds a missing CLAUDE.md in the compliance pull
+# request. A repository without AGENTS.md complies. The limit comes from the
+# `tyu-agents-md` skill of the tyutyutyu-org/agent-skills repository.
+max_bytes = 16384
+exclude = []
+profiles = ["common", "workspace", "backlog"]
+
 # Example: keep a file identical to a template stored in this repository.
 # [[rules]]
 # id = "editorconfig"

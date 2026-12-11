@@ -3,9 +3,10 @@ id: TASK-60
 title: >-
   Az agent_files szabály bekapcsolása a github-manager.toml fájlban minden
   profilra
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-07T00:26:54Z'
+updated_date: '2026-12-11T01:40:00Z'
 labels: []
 dependencies:
   - TASK-59
@@ -66,17 +67,35 @@ A központi szabálykészlet minden kezelt repón jelzi a 16 384 bájtnál nagyo
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A `github-manager.toml` tartalmaz egy `agent-files` azonosítójú, `agent_files` típusú szabályt `max_bytes = 16384` értékkel, mindhárom profilra (`common`, `workspace`, `backlog`), angol magyarázó megjegyzéssel.
-- [ ] #2 A `task repos:check -- --diff` konfigurációs hiba nélkül fut (a kilépési kód nem 2), és a kimenetében megjelenik az `agent-files` azonosító.
-- [ ] #3 A `task repos:check -- -r tyutyutyu-org/easy-github` `manual` megállapítást ad az `AGENTS.md` méretére, amíg az a fájl 16 384 bájtnál nagyobb.
-- [ ] #4 A lezáró összefoglaló rögzíti, hány repó kapott `agent-files` megállapítást, `fix` és `manual` bontásban.
-- [ ] #5 A task során egyetlen kezelt repóba sem történt írás: a `task repos:fix` nem futott.
+- [x] #1 A `github-manager.toml` tartalmaz egy `agent-files` azonosítójú, `agent_files` típusú szabályt `max_bytes = 16384` értékkel, mindhárom profilra (`common`, `workspace`, `backlog`), angol magyarázó megjegyzéssel.
+- [x] #2 A `task repos:check -- --diff` konfigurációs hiba nélkül fut (a kilépési kód nem 2), és a kimenetében megjelenik az `agent-files` azonosító.
+- [x] #3 A `task repos:check -- -r tyutyutyu-org/easy-github` `manual` megállapítást ad az `AGENTS.md` méretére, amíg az a fájl 16 384 bájtnál nagyobb.
+- [x] #4 A lezáró összefoglaló rögzíti, hány repó kapott `agent-files` megállapítást, `fix` és `manual` bontásban.
+- [x] #5 A task során egyetlen kezelt repóba sem történt írás: a `task repos:fix` nem futott.
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 Minden elfogadási feltétel teljesül.
-- [ ] #2 A szükséges tesztek elkészültek vagy frissültek, és az `uv run ruff format -q . && task verify` 0 kilépési kóddal fut.
-- [ ] #3 A végső diff nem tartalmaz ide nem tartozó módosítást, ideiglenes fájlt vagy titkot.
-- [ ] #4 A lezáró összefoglaló rögzíti a megváltozott viselkedést és az ellenőrző parancsok eredményét.
+- [x] #1 Minden elfogadási feltétel teljesül.
+- [x] #2 A szükséges tesztek elkészültek vagy frissültek, és az `uv run ruff format -q . && task verify` 0 kilépési kóddal fut.
+- [x] #3 A végső diff nem tartalmaz ide nem tartozó módosítást, ideiglenes fájlt vagy titkot.
+- [x] #4 A lezáró összefoglaló rögzíti a megváltozott viselkedést és az ellenőrző parancsok eredményét.
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Easy GitHub started implementation on feature/TASK-60-az-agent-files-szabaly-bekapcsolasa-a-github-man.
+
+Finalization 2026-12-11: `uv run github-manager check --diff` (= task repos:check -- --diff, read-only) exited 1 over 49 repositories (25 compliant, 24 need fix). agent-files findings in 10 repositories, 12 findings: 7 fix (CLAUDE.md missing: knowledge-miner, relevant-tools-core, tyutyutyu-bridge, tyutyutyu-dashboard, video-converter-cluster, tyutyutyu/maven-mcp, tyutyutyu/tyutyutyu-dashboard-extension) and 5 manual (AGENTS.md over 16384 bytes: battery-tracker-app 19425, ebay-search 18891, relevant-tools-web 20466, tyutyutyu-dashboard 17510, tyutyutyu/maven-mcp 19054); tyutyutyu-dashboard and maven-mcp have both. Spot checks with read-only gh api confirmed the AGENTS.md/CLAUDE.md state of three repositories; no obviously wrong finding. `check -r tyutyutyu-org/easy-github` exited 0 (compliant): its AGENTS.md is already shrunk to 9801 bytes and CLAUDE.md exists, so AC #3's condition (file over 16384 bytes) no longer holds and no manual finding is expected. repos:fix was not run.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Enabled the agent_files rule in github-manager.toml as `agent-files` (max_bytes = 16384, profiles common/workspace/backlog, exclude = [], English comment naming the tyu-agents-md skill as the limit's source). The central rule set now reports oversized root AGENTS.md files and non-`@AGENTS.md` CLAUDE.md files as manual, and adds a missing CLAUDE.md to the compliance pull request.
+
+Verification: `uv run ruff format -q . && task verify` exit 0 (868 passed, 1 skipped, coverage 99.36%). `task repos:check -- --diff` exit 1 (no config/API error): agent-files findings in 10 of 49 repositories — 7 repositories with fix (missing CLAUDE.md) and 5 with manual (AGENTS.md over limit), 2 of them having both. `check -r tyutyutyu-org/easy-github` exit 0: its AGENTS.md is now 9801 bytes, so no manual finding is due.
+
+Risks/follow-ups: check stays at exit 1 until the 5 oversized AGENTS.md files are shrunk in their own repositories; the next scheduled fix run adds CLAUDE.md to 7 repositories' compliance pull requests (auto-merged where enabled). No write to managed repositories happened (repos:fix not run).
+<!-- SECTION:FINAL_SUMMARY:END -->
