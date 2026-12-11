@@ -177,3 +177,46 @@ class RequiredFiles(Rule):
             for path in self.paths
             if workspace.read(path) is None
         ]
+
+
+AGENTS_FILE = "AGENTS.md"
+CLAUDE_FILE = "CLAUDE.md"
+CLAUDE_POINTER = f"@{AGENTS_FILE}"
+
+
+@dataclass(frozen=True, kw_only=True)
+class AgentFiles(Rule):
+    """The root `AGENTS.md` stays within `max_bytes` and has a `CLAUDE.md` pointing to it.
+
+    A repository without `AGENTS.md` complies. Only a missing `CLAUDE.md` is written: a
+    human has to shrink an oversized `AGENTS.md` or merge an existing `CLAUDE.md` into it.
+    """
+
+    type_name: ClassVar[str] = "agent_files"
+
+    max_bytes: int
+
+    @classmethod
+    def _build(cls, options: Options, base_dir: Path, **common: Any) -> Self:
+        max_bytes = options.integer("max_bytes", REQUIRED)
+        if max_bytes < 1:
+            raise ValueError("'max_bytes' must be at least 1")
+        return cls(max_bytes=max_bytes, **common)
+
+    def apply(self, workspace: Workspace) -> list[Finding]:
+        agents = workspace.read(AGENTS_FILE)
+        if agents is None:
+            return []
+        findings = []
+        size = len(agents.encode("utf-8"))
+        if size > self.max_bytes:
+            message = f"{AGENTS_FILE}: {size} bytes, over the {self.max_bytes} byte limit"
+            findings.append(Finding(self.id, message, kind=FindingKind.MANUAL))
+        claude = workspace.read(CLAUDE_FILE)
+        if claude is None:
+            workspace.write(CLAUDE_FILE, f"{CLAUDE_POINTER}\n")
+            findings.append(Finding(self.id, f"{CLAUDE_FILE}: missing"))
+        elif claude.strip() != CLAUDE_POINTER:
+            message = f"{CLAUDE_FILE}: content is not exactly {CLAUDE_POINTER}"
+            findings.append(Finding(self.id, message, kind=FindingKind.MANUAL))
+        return findings
