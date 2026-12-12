@@ -345,6 +345,9 @@ def process_repo(
     except ProfileConflictError as exc:
         unresolved = ", ".join(exc.profiles)
         return RepoReport(repo.full_name, Outcome.ERROR, detail=str(exc), profile=unresolved)
+    collision = _branch_collision(config, repo)
+    if collision is not None:
+        return RepoReport(repo.full_name, Outcome.ERROR, detail=collision, profile=profile)
     try:
         evaluation = _evaluate(api, config, repo, profile, repo_files)
     except Exception as exc:
@@ -357,6 +360,20 @@ def process_repo(
         return _fix(api, config, repo, evaluation)
     except Exception as exc:
         return replace(evaluation.report, outcome=Outcome.ERROR, detail=_error_detail(exc))
+
+
+def _staging_branch(branch: str) -> str:
+    return f"{branch}{STAGING_SUFFIX}"
+
+
+def _branch_collision(config: Config, repo: Repo) -> str | None:
+    """Why the configured branch is unsafe here: the engine force-resets and deletes it."""
+    staging = _staging_branch(config.branch)
+    if repo.default_branch == config.branch:
+        return f"configured branch '{config.branch}' is the default branch"
+    if repo.default_branch == staging:
+        return f"staging branch '{staging}' of '{config.branch}' is the default branch"
+    return None
 
 
 def _error_detail(exc: Exception) -> str:
@@ -543,7 +560,7 @@ def _rebuild_branch(
     The signed commit needs an existing branch, so it is made on a temporary staging branch
     (reused when an interrupted run left it behind), which is always deleted afterwards.
     """
-    staging = f"{branch}{STAGING_SUFFIX}"
+    staging = _staging_branch(branch)
     try:
         api.reset_branch(repo, staging, base_sha, exists=api.branch_sha(repo, staging) is not None)
         oid = api.commit_files(repo, staging, base_sha, message, changes)

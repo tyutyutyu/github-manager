@@ -12,6 +12,9 @@ Validates the GitHub repositories of several owners (users and organizations, li
 - Idempotent: an up-to-date pull request is left alone, a stale one is rebuilt on the
   current default branch, and an obsolete one (repo fixed by hand) is closed. The rebuild
   briefly uses a `<branch>-staging` branch, so the open pull request keeps its number.
+- A repository whose default branch equals the configured `branch` or its
+  `<branch>-staging` branch is reported as `error` and left untouched, because both
+  branches are force-updated and deleted.
 - Archived repositories and forks are skipped; anything else can be excluded globally or
   per rule with shell globs (`exclude = ["old-*"]`).
 - Files and repository settings go through the GitHub REST/GraphQL API (standard library).
@@ -215,6 +218,14 @@ Otherwise the finding `required check verify is not added: ...` names the closes
 (no such job, matrix, reusable call, no `pull_request` trigger, types filter, path
 filter, branch filter, unlistable file tree, invalid YAML) and the rest of the ruleset is
 still applied.
+
+When the file tree cannot be listed (not found, or truncated by GitHub because of its size),
+nothing is known about the workflows, so a workflow check that the managed ruleset already
+requires (the plain check or a trusted caller's) stays required. The finding is then
+`required check verify is kept: ...`, auto-merge is not enabled in that run, and the next run
+decides again. If the tree of a repository can never be listed, remove a check that is no
+longer needed from the ruleset by hand.
+
 A job skipped by `if:` is not detected; GitHub counts a skipped job as passing.
 
 **Trusted reusable workflow callers.** A job named `required_workflow_check` that calls a
@@ -237,7 +248,8 @@ check).
 
 **Reported as manual:** several rulesets with the same managed name; rulesets on a
 private repository of the GitHub Free plan (it has no rulesets); a
-`required_workflow_check` that cannot be added (see above).
+`required_workflow_check` that cannot be added, or is kept because the workflow files cannot
+be listed (see above).
 
 ### `branch_strategy`
 

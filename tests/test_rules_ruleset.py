@@ -696,3 +696,86 @@ def test_unlistable_tree_leaves_the_decision_to_the_default_branch(make_workspac
     assert caller_rule().workflow_check_problem(workspace) == (
         ".github/workflows/: the workflow files cannot be listed"
     )
+
+
+# --- workflow files that cannot be listed -----------------------------------------------------
+
+UNLISTABLE = ".github/workflows/: the workflow files cannot be listed"
+
+
+@pytest.mark.parametrize(
+    ("rule", "check"),
+    [(verify_rule(), "verify"), (caller_rule(), "verify"), (caller_rule(), CALLER_CHECK)],
+)
+def test_unlistable_tree_keeps_the_required_workflow_check(
+    with_server_defaults, make_workspace, rule, check
+) -> None:
+    current = with_server_defaults(rule.payload("owner/app", [check]))
+    workspace = make_workspace({}, rulesets=[current], listable=False)
+
+    findings = rule.apply(workspace)
+
+    assert findings == [
+        Finding("dr", f"required check {check} is kept: {UNLISTABLE}", kind=FindingKind.MANUAL)
+    ]
+    assert workspace.ruleset_changes == []
+
+
+def test_unlistable_tree_still_fixes_the_rest_of_the_ruleset(
+    with_server_defaults, make_workspace
+) -> None:
+    rule = caller_rule(required_status_checks={"app": ["lint"]})
+    payload = rule.payload("owner/app", ["stale", "verify / other", CALLER_CHECK])
+    current = with_server_defaults({**payload, "enforcement": "disabled"})
+    workspace = make_workspace({}, rulesets=[current], listable=False)
+
+    findings = rule.apply(workspace)
+
+    assert [finding.message for finding in findings] == [
+        f"ruleset {NAME} is outdated",
+        f"required check {CALLER_CHECK} is kept: {UNLISTABLE}",
+    ]
+    ((_, ruleset_id, fixed),) = workspace.ruleset_changes
+    assert ruleset_id == 7
+    assert fixed["enforcement"] == "active"
+    assert checked(fixed) == ["lint", CALLER_CHECK]
+
+
+def test_unlistable_tree_does_not_add_a_check_the_ruleset_lacks(
+    with_server_defaults, make_workspace
+) -> None:
+    rule = verify_rule()
+    current = with_server_defaults(rule.payload("owner/app", []))
+    workspace = make_workspace({VERIFY_PATH: SIMPLE_VERIFY}, rulesets=[current], listable=False)
+
+    assert rule.apply(workspace) == [
+        Finding("dr", f"required check verify is not added: {UNLISTABLE}", kind=FindingKind.MANUAL)
+    ]
+    assert workspace.ruleset_changes == []
+
+
+def test_unlistable_tree_ignores_the_checks_of_unmanaged_rulesets(
+    with_server_defaults, make_workspace
+) -> None:
+    rule = verify_rule()
+    manual = with_server_defaults({**rule.payload("owner/app", ["verify"]), "name": "Protect"})
+    workspace = make_workspace({}, rulesets=[manual], listable=False)
+
+    assert [finding.message for finding in rule.apply(workspace)] == [
+        f"ruleset {NAME} is missing",
+        f"required check verify is not added: {UNLISTABLE}",
+    ]
+    ((_, _, payload),) = workspace.ruleset_changes
+    assert checked(payload) == []
+
+
+def test_unlistable_tree_without_a_workflow_check_option_drops_stale_checks(
+    with_server_defaults, make_workspace
+) -> None:
+    rule = ruleset_rule()
+    current = with_server_defaults(rule.payload("owner/app", ["verify"]))
+    workspace = make_workspace({}, rulesets=[current], listable=False)
+
+    assert [finding.message for finding in rule.apply(workspace)] == [f"ruleset {NAME} is outdated"]
+    ((_, _, payload),) = workspace.ruleset_changes
+    assert checked(payload) == []
