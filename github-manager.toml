@@ -4,8 +4,7 @@
 # against the repo name and against OWNER/NAME (e.g. "tyutyutyu-org/legacy-*").
 
 owners = ["tyutyutyu", "tyutyutyu-org"]
-exclude = [
-]
+exclude = ["tyutyutyu-org/radxa-zero-01"]
 include_forks = false
 
 # Repository profiles: exclusive and name based. A repository belongs to the one profile
@@ -158,7 +157,10 @@ runs_on = ["self-hosted"]
 # org runner ([self-hosted]); the deploy workflow builds and starts the docker compose
 # stack, so it must run on zhukov. A new custom label must also be added to
 # templates/actionlint.yaml (rule actionlint-config).
-workflow_runs_on = { ".github/workflows/deploy.yml" = ["self-hosted", "zhukov"] }
+workflow_runs_on = { ".github/workflows/deploy.yml" = [
+  "self-hosted",
+  "zhukov",
+] }
 # Reusable workflows whose callers have no runs-on of their own (the called workflow picks
 # the runner). Keep in step with rule verify-workflow and reusable_workflow_checks of
 # default-branch-ruleset.

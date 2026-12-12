@@ -6,7 +6,11 @@ from pathlib import Path
 from typing import Any, ClassVar, Self
 
 from github_manager.rules.base import Finding, FindingKind, Options, Rule, Workspace
-from github_manager.rules.workflows import _trusted_caller_checks, _workflow_check_problem
+from github_manager.rules.workflows import (
+    WORKFLOWS_DIR,
+    _trusted_caller_checks,
+    _workflow_check_problem,
+)
 
 RULESET_PREFIX = "github-manager: "
 RULESETS_UNAVAILABLE = (
@@ -29,7 +33,9 @@ class RepoRuleset(Rule):
     `required_workflow_check` names a check (e.g. `verify`) that is added to the required
     checks only when a workflow on the default branch certainly runs it on pull requests
     (see `workflow_check_problem`); otherwise a manual finding says what is missing, because
-    a required check that never reports blocks every merge.
+    a required check that never reports blocks every merge. When the workflow files cannot be
+    listed, the workflow checks the managed ruleset already requires are kept: a failed listing
+    does not prove that the workflow is gone.
 
     `reusable_workflow_checks` maps a reusable workflow (the `uses` value without its ref) to the
     job of that workflow that is the check. A job named `required_workflow_check` that calls such a
@@ -102,9 +108,10 @@ class RepoRuleset(Rule):
         )
 
     def requires_workflow_check(self, workspace: Workspace) -> bool:
-        """True when the managed ruleset requires the workflow check in this repository.
+        """True when a workflow certainly runs the check, so the managed ruleset requires it.
 
-        False where rulesets are not available, because then no ruleset requires it.
+        False where rulesets are not available, because then no ruleset requires it, and where
+        the workflow files cannot be listed, even if the ruleset keeps the check.
         """
         return (
             self.required_workflow_check is not None
@@ -169,22 +176,49 @@ class RepoRuleset(Rule):
         workflow_checks = self._caller_checks(workspace)
         if not workflow_checks and self.required_workflow_check is not None and problem is None:
             workflow_checks = [self.required_workflow_check]
-        checks = self._checks(workspace.full_name, workflow_checks)
+        kept = self._kept_workflow_checks(workspace)
+        checks = self._checks(workspace.full_name, [*workflow_checks, *kept])
         findings = self._sync(workspace, checks)
         if problem:
-            message = f"required check {self.required_workflow_check} is not added: {problem}"
+            state = (
+                f"{', '.join(kept)} is kept"
+                if kept
+                else f"{self.required_workflow_check} is not added"
+            )
+            message = f"required check {state}: {problem}"
             findings.append(Finding(self.id, message, kind=FindingKind.MANUAL))
         return findings
 
-    def _sync(self, workspace: Workspace, checks: list[str]) -> list[Finding]:
+    def _managed_rulesets(self, workspace: Workspace) -> list[dict[str, Any]] | None:
+        """The listed rulesets this rule owns; None when rulesets are not available."""
         listed = workspace.rulesets()
         if listed is None:
-            return [Finding(self.id, RULESETS_UNAVAILABLE, kind=FindingKind.MANUAL)]
-        managed = [
+            return None
+        return [
             item
             for item in listed
             if item.get("source_type") == "Repository" and item.get("name") == self.ruleset_name
         ]
+
+    def _kept_workflow_checks(self, workspace: Workspace) -> list[str]:
+        """The workflow checks the managed ruleset requires, when the files cannot be listed.
+
+        Only checks this rule could have derived from a workflow count, so any other stale
+        check is still removed. Empty when the files can be listed.
+        """
+        check = self.required_workflow_check
+        if check is None or workspace.original_paths(WORKFLOWS_DIR) is not None:
+            return []
+        managed = self._managed_rulesets(workspace)
+        if managed is None or len(managed) != 1:
+            return []
+        derivable = {check, *(f"{check} / {job}" for job in self.reusable_workflow_checks.values())}
+        return sorted(derivable & _required_contexts(workspace.ruleset(managed[0]["id"])))
+
+    def _sync(self, workspace: Workspace, checks: list[str]) -> list[Finding]:
+        managed = self._managed_rulesets(workspace)
+        if managed is None:
+            return [Finding(self.id, RULESETS_UNAVAILABLE, kind=FindingKind.MANUAL)]
         if len(managed) > 1:
             message = f"multiple rulesets named {self.ruleset_name}"
             return [Finding(self.id, message, kind=FindingKind.MANUAL)]
@@ -222,6 +256,16 @@ def _reusable_workflow_checks(
                 "without an expression"
             )
     return dict(table)
+
+
+def _required_contexts(ruleset: dict[str, Any]) -> set[str]:
+    """The names of the status checks a ruleset requires."""
+    return {
+        check["context"]
+        for rule in ruleset.get("rules", [])
+        if rule["type"] == "required_status_checks"
+        for check in rule["parameters"]["required_status_checks"]
+    }
 
 
 def ruleset_matches(current: Any, wanted: Any) -> bool:

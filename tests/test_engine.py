@@ -264,6 +264,41 @@ def test_failed_staging_cleanup_does_not_hide_the_original_error(fake_github, mo
     assert report.detail == "commit broke"
 
 
+@pytest.mark.parametrize("fix", [False, True])
+@pytest.mark.parametrize("obsolete_pr", [False, True])
+@pytest.mark.parametrize(
+    ("default_branch", "detail"),
+    [
+        (CONFIG.branch, f"configured branch '{CONFIG.branch}' is the default branch"),
+        (STAGING, f"staging branch '{STAGING}' of '{CONFIG.branch}' is the default branch"),
+    ],
+)
+def test_branch_collision_with_the_default_branch_is_an_error_without_writes(
+    fake_github, default_branch, detail, obsolete_pr, fix
+) -> None:
+    compliant = {".gitignore": "# >>> github-manager: gi\n.env\n# <<< github-manager: gi\n"}
+    name = fake_github.add_repo(
+        "app", compliant if obsolete_pr else {}, default_branch=default_branch
+    )
+    fake_github.add_repo("other", {})
+    if obsolete_pr:
+        fake_github.repos[name].branches.setdefault(CONFIG.branch, "base")
+        fake_github.create_pr(name, default_branch, CONFIG.branch, "title", "body")
+    branches = dict(fake_github.repos[name].branches)
+    pulls = dict(fake_github.pulls[name])
+    fake_github.calls.clear()
+
+    report = process_repo(fake_github, CONFIG, repo_named(fake_github, "app"), fix=fix)
+
+    assert (report.outcome, report.detail) == (Outcome.ERROR, detail)
+    assert fake_github.calls == []
+    assert fake_github.repos[name].branches == branches
+    assert fake_github.pulls[name] == pulls
+
+    other = process_repo(fake_github, CONFIG, repo_named(fake_github, "other"), fix=fix)
+    assert other.outcome is (Outcome.PR_CREATED if fix else Outcome.NEEDS_FIX)
+
+
 def test_fake_github_closes_pull_request_whose_head_is_reset_to_the_base(fake_github) -> None:
     name = fake_github.add_repo("app", {})
     fake_github.repos[name].commits["c0"] = ("base", {"a": "1"})
@@ -1539,3 +1574,50 @@ def test_pending_caller_is_required_whatever_the_rule_order(
         if ruleset_first
         else [f"{VERIFY_PATH}: differs from the template", f"ruleset {RULESET_NAME} is missing"]
     )
+
+
+@pytest.mark.parametrize(
+    ("rule", "workflow", "check"),
+    [
+        (VERIFY_RULE, VERIFY_WORKFLOW, "verify"),
+        (CALLER_RULE, CALLER_WORKFLOW, "verify / verify"),
+    ],
+)
+def test_a_failed_listing_does_not_weaken_the_ruleset(fake_github, rule, workflow, check) -> None:
+    config = Config(owners=["owner"], rules=[RULE, rule], auto_merge=True)
+    name = fake_github.add_repo("app", {VERIFY_PATH: workflow})
+    ruleset_id = fake_github.add_ruleset(name, rule.payload(name, [check]))
+    state = fake_github.repos[name]
+
+    state.tree_listable = False
+    unlisted = run_fix(fake_github, config)
+
+    assert unlisted.outcome is Outcome.PR_CREATED
+    assert (
+        f"required check {check} is kept: .github/workflows/: the workflow files cannot be listed"
+        in [f.message for f in unlisted.findings if f.kind is FindingKind.MANUAL]
+    )
+    assert unlisted.auto_merge == VERIFY_NOT_REQUIRED
+    assert required_contexts(state.rulesets[ruleset_id]) == [check]
+    assert not any("ruleset" in call for call in fake_github.calls)
+
+    state.tree_listable = True
+    listed = run_fix(fake_github, config)
+
+    assert listed.auto_merge == "enabled (squash)"
+    assert not any(f.kind is FindingKind.MANUAL for f in listed.findings)
+    assert required_contexts(state.rulesets[ruleset_id]) == [check]
+
+
+def test_a_removed_workflow_drops_the_check_once_the_listing_recovers(fake_github) -> None:
+    config = ruleset_config(VERIFY_RULE)
+    name = fake_github.add_repo("app", {}, tree_listable=False)
+    ruleset_id = fake_github.add_ruleset(name, VERIFY_RULE.payload(name, ["verify"]))
+    state = fake_github.repos[name]
+
+    run_fix(fake_github, config)
+    assert required_contexts(state.rulesets[ruleset_id]) == ["verify"]
+
+    state.tree_listable = True
+    run_fix(fake_github, config)
+    assert required_contexts(state.rulesets[ruleset_id]) == []
