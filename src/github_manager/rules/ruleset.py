@@ -200,20 +200,30 @@ class RepoRuleset(Rule):
             if item.get("source_type") == "Repository" and item.get("name") == self.ruleset_name
         ]
 
+    def derivable_checks(self) -> set[str]:
+        """The check names this rule can derive from a workflow: its own and its callers'."""
+        check = self.required_workflow_check
+        if check is None:
+            return set()
+        return {check, *(f"{check} / {job}" for job in self.reusable_workflow_checks.values())}
+
+    def current_rulesets(self, workspace: Workspace) -> list[dict[str, Any]]:
+        """The managed rulesets as they are now; empty when there is none."""
+        return [workspace.ruleset(item["id"]) for item in self._managed_rulesets(workspace) or []]
+
     def _kept_workflow_checks(self, workspace: Workspace) -> list[str]:
         """The workflow checks the managed ruleset requires, when the files cannot be listed.
 
         Only checks this rule could have derived from a workflow count, so any other stale
         check is still removed. Empty when the files can be listed.
         """
-        check = self.required_workflow_check
-        if check is None or workspace.original_paths(WORKFLOWS_DIR) is not None:
+        derivable = self.derivable_checks()
+        if not derivable or workspace.original_paths(WORKFLOWS_DIR) is not None:
             return []
         managed = self._managed_rulesets(workspace)
         if managed is None or len(managed) != 1:
             return []
-        derivable = {check, *(f"{check} / {job}" for job in self.reusable_workflow_checks.values())}
-        return sorted(derivable & _required_contexts(workspace.ruleset(managed[0]["id"])))
+        return sorted(derivable & required_contexts(workspace.ruleset(managed[0]["id"])))
 
     def _sync(self, workspace: Workspace, checks: list[str]) -> list[Finding]:
         managed = self._managed_rulesets(workspace)
@@ -258,7 +268,7 @@ def _reusable_workflow_checks(
     return dict(table)
 
 
-def _required_contexts(ruleset: dict[str, Any]) -> set[str]:
+def required_contexts(ruleset: dict[str, Any]) -> set[str]:
     """The names of the status checks a ruleset requires."""
     return {
         check["context"]

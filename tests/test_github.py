@@ -392,6 +392,45 @@ def test_enable_auto_merge_raises_graphql_errors(http: FakeHttp, client: GitHub)
         client.enable_auto_merge("me/a", github.PullRequest(7, "u", "PR_7"))
 
 
+def disable_answer(auto_merge_request: object) -> dict[str, object]:
+    pull = {"autoMergeRequest": auto_merge_request}
+    return {"data": {"disablePullRequestAutoMerge": {"pullRequest": pull}}}
+
+
+def test_disable_auto_merge_sends_mutation(http: FakeHttp, client: GitHub) -> None:
+    http.queue(disable_answer(None))
+    client.disable_auto_merge("me/a", github.PullRequest(7, "u", "PR_7"))
+
+    method, url, body = http.requests[0]
+    assert (method, url) == ("POST", f"{API}/graphql")
+    assert isinstance(body, dict)
+    assert "disablePullRequestAutoMerge" in body["query"]
+    assert "autoMergeRequest { enabledAt }" in body["query"]
+    assert body["variables"] == {"pullRequestId": "PR_7"}
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        disable_answer({"enabledAt": "2026-12-12T00:00:00Z"}),
+        {"data": {"disablePullRequestAutoMerge": {"pullRequest": {}}}},
+        {"data": {"disablePullRequestAutoMerge": None}},
+    ],
+)
+def test_disable_auto_merge_raises_unless_confirmed(
+    http: FakeHttp, client: GitHub, answer: dict[str, object]
+) -> None:
+    http.queue(answer)
+    with pytest.raises(GitHubError, match="not confirmed"):
+        client.disable_auto_merge("me/a", github.PullRequest(7, "u", "PR_7"))
+
+
+def test_disable_auto_merge_raises_graphql_errors(http: FakeHttp, client: GitHub) -> None:
+    http.queue({"errors": [{"message": "Can't disable auto-merge"}]})
+    with pytest.raises(GitHubError, match="disable auto-merge"):
+        client.disable_auto_merge("me/a", github.PullRequest(7, "u", "PR_7"))
+
+
 def test_merge_state_queries_the_pull_request_node(http: FakeHttp, client: GitHub) -> None:
     http.queue({"data": {"node": {"mergeStateStatus": "CLEAN"}}})
 

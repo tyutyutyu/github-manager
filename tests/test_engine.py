@@ -6,6 +6,7 @@ import pytest
 
 from github_manager.config import Config
 from github_manager.engine import (
+    AUTO_MERGE_CANCELLED,
     VERIFY_NOT_REQUIRED,
     Outcome,
     RemoteWorkspace,
@@ -1311,6 +1312,252 @@ def test_merge_errors_do_not_fail_the_repository(fake_github) -> None:
     )
     assert fake_github.repos[name].settings["delete_branch_on_merge"] is True
     assert len(fake_github.repos[name].rulesets) == 1
+
+
+PLAIN_RULE = RepoRuleset.from_options({"id": "dr"}, Path())
+PLAIN_CONFIG = replace(AUTO_MERGE_CONFIG, rules=[RULE, SETTINGS_RULE, PLAIN_RULE])
+DISABLE_CALL = "disable auto-merge 1"
+# A `verify / ...` name that no trusted caller of a reusable workflow produces.
+STATIC_RULE = RepoRuleset.from_options(
+    {"id": "dr", "required_status_checks": {"*": ["verify / legacy"]}}, Path()
+)
+STATIC_CONFIG = replace(AUTO_MERGE_CONFIG, rules=[RULE, SETTINGS_RULE, STATIC_RULE])
+
+
+def move_default_branch(fake_github, name, files) -> None:
+    repo = fake_github.repos[name]
+    repo.commits["base2"] = ("base", {**repo.commits["base"][1], **files})
+    repo.branches["main"] = "base2"
+
+
+def pending_auto_merge(fake_github, config, **kwargs) -> str:
+    """A compliance pull request of an earlier run that has auto-merge on."""
+    name = add_auto_merge_repo(fake_github, **kwargs)
+    run_fix(fake_github, replace(config, auto_merge=False))
+    fake_github.auto_merge_on.add((name, 1))
+    fake_github.calls.clear()
+    return name
+
+
+@pytest.mark.parametrize("auto_merge", [True, False])
+@pytest.mark.parametrize("rebuilt", [False, True])
+def test_auto_merge_is_cancelled_before_verify_is_removed(fake_github, auto_merge, rebuilt) -> None:
+    name = add_auto_merge_repo(fake_github)
+    run_fix(fake_github)
+    fake_github.repos[name].settings["delete_branch_on_merge"] = False
+    if rebuilt:
+        move_default_branch(fake_github, name, {"README.md": "x"})
+    fake_github.calls.clear()
+
+    report = run_fix(fake_github, replace(PLAIN_CONFIG, auto_merge=auto_merge))
+
+    assert report.outcome is (Outcome.PR_UPDATED if rebuilt else Outcome.PR_UP_TO_DATE)
+    assert report.auto_merge == AUTO_MERGE_CANCELLED
+    assert (name, 1) not in fake_github.auto_merge_on
+    assert auto_merge_calls(fake_github) == [DISABLE_CALL]
+    calls = fake_github.calls
+    cancelled = calls.index(DISABLE_CALL)
+    assert cancelled < calls.index("settings ['delete_branch_on_merge']")
+    assert cancelled < next(i for i, c in enumerate(calls) if c.startswith("update ruleset"))
+    [ruleset] = fake_github.repos[name].rulesets.values()
+    assert required_contexts(ruleset) == []
+
+
+@pytest.mark.parametrize("auto_merge", [True, False])
+def test_static_prefixed_check_does_not_replace_verify(fake_github, auto_merge) -> None:
+    name = add_auto_merge_repo(fake_github)
+    run_fix(fake_github)
+    fake_github.calls.clear()
+
+    report = run_fix(fake_github, replace(STATIC_CONFIG, auto_merge=auto_merge))
+
+    assert report.auto_merge == AUTO_MERGE_CANCELLED
+    assert (name, 1) not in fake_github.auto_merge_on
+    calls = fake_github.calls
+    assert calls.index(DISABLE_CALL) < next(
+        i for i, c in enumerate(calls) if c.startswith("update ruleset")
+    )
+    [ruleset] = fake_github.repos[name].rulesets.values()
+    assert required_contexts(ruleset) == ["verify / legacy"]
+
+
+@pytest.mark.parametrize(
+    ("config", "kwargs"),
+    [
+        (PLAIN_CONFIG, {}),
+        (AUTO_MERGE_CONFIG, {"rulesets_available": False}),
+        (replace(AUTO_MERGE_CONFIG, rules=[RULE]), {}),
+        (STATIC_CONFIG, {}),
+    ],
+    ids=["lost earlier", "rulesets unavailable", "no ruleset rule", "static prefixed check"],
+)
+def test_auto_merge_is_cancelled_where_verify_is_already_missing(
+    fake_github, config, kwargs
+) -> None:
+    name = pending_auto_merge(fake_github, config, **kwargs)
+
+    report = run_fix(fake_github, config)
+
+    assert report.auto_merge == AUTO_MERGE_CANCELLED
+    assert (name, 1) not in fake_github.auto_merge_on
+    assert auto_merge_calls(fake_github) == [DISABLE_CALL]
+
+
+@pytest.mark.parametrize(
+    ("config", "kwargs"),
+    [
+        (AUTO_MERGE_CONFIG, {}),
+        (PLAIN_CONFIG, {}),
+        (AUTO_MERGE_CONFIG, {"rulesets_available": False}),
+    ],
+    ids=["stays required", "never required", "rulesets unavailable"],
+)
+def test_auto_merge_stays_without_the_flag_when_verify_is_not_removed(
+    fake_github, config, kwargs
+) -> None:
+    name = pending_auto_merge(fake_github, config, **kwargs)
+
+    report = run_fix(fake_github, replace(config, auto_merge=False))
+
+    assert report.auto_merge == ""
+    assert (name, 1) in fake_github.auto_merge_on
+    assert auto_merge_calls(fake_github) == []
+
+
+@pytest.mark.parametrize("auto_merge", [True, False])
+def test_switch_to_a_trusted_caller_check_keeps_auto_merge(fake_github, auto_merge) -> None:
+    reusable = "org/workflows/.github/workflows/verify.yml"
+    rule = RepoRuleset.from_options(
+        {
+            "id": "dr",
+            "required_workflow_check": "verify",
+            "reusable_workflow_checks": {reusable: "gate"},
+        },
+        Path(),
+    )
+    name = add_auto_merge_repo(fake_github)
+    run_fix(fake_github)
+    caller = f"on: pull_request\njobs:\n  verify:\n    uses: {reusable}@v1\n"
+    move_default_branch(fake_github, name, {VERIFY_PATH: caller})
+    fake_github.calls.clear()
+
+    config = replace(AUTO_MERGE_CONFIG, rules=[RULE, SETTINGS_RULE, rule], auto_merge=auto_merge)
+    run_fix(fake_github, config)
+
+    [ruleset] = fake_github.repos[name].rulesets.values()
+    assert required_contexts(ruleset) == ["verify / gate"]
+    assert (name, 1) in fake_github.auto_merge_on
+    assert DISABLE_CALL not in fake_github.calls
+
+
+@pytest.mark.parametrize("auto_merge", [True, False])
+def test_check_kept_for_unlistable_files_keeps_auto_merge(fake_github, auto_merge) -> None:
+    strict = RepoRuleset.from_options(
+        {"id": "dr", "required_workflow_check": "verify", "strict_required_status_checks": True},
+        Path(),
+    )
+    name = add_auto_merge_repo(fake_github)
+    run_fix(fake_github)
+    fake_github.repos[name].tree_listable = False
+    fake_github.calls.clear()
+
+    config = replace(AUTO_MERGE_CONFIG, rules=[RULE, SETTINGS_RULE, strict], auto_merge=auto_merge)
+    run_fix(fake_github, config)
+
+    [ruleset] = fake_github.repos[name].rulesets.values()
+    assert required_contexts(ruleset) == ["verify"]
+    assert [call for call in fake_github.calls if call.startswith("update ruleset")]
+    assert (name, 1) in fake_github.auto_merge_on
+    assert DISABLE_CALL not in fake_github.calls
+
+
+def test_duplicate_managed_rulesets_keep_auto_merge(fake_github) -> None:
+    name = pending_auto_merge(fake_github, PLAIN_CONFIG)
+    fake_github.add_ruleset(name, PLAIN_RULE.payload(name))
+
+    run_fix(fake_github, PLAIN_CONFIG)
+
+    assert len(fake_github.repos[name].rulesets) == 2
+    assert (name, 1) in fake_github.auto_merge_on
+    assert auto_merge_calls(fake_github) == []
+
+
+def test_verify_required_by_another_managed_ruleset_keeps_auto_merge(fake_github) -> None:
+    second = RepoRuleset.from_options({"id": "other", "required_workflow_check": "verify"}, Path())
+    config = replace(AUTO_MERGE_CONFIG, rules=[RULE, VERIFY_RULE, second])
+    name = add_auto_merge_repo(fake_github)
+    run_fix(fake_github, config)
+    fake_github.calls.clear()
+
+    run_fix(fake_github, replace(config, rules=[RULE, PLAIN_RULE, second]))
+
+    assert (name, 1) in fake_github.auto_merge_on
+    assert DISABLE_CALL not in fake_github.calls
+
+
+@pytest.mark.parametrize("auto_merge", [True, False])
+def test_moving_verify_to_another_ruleset_cancels_auto_merge(fake_github, auto_merge) -> None:
+    plain_other = RepoRuleset.from_options({"id": "other"}, Path())
+    verify_other = RepoRuleset.from_options(
+        {"id": "other", "required_workflow_check": "verify"}, Path()
+    )
+    name = add_auto_merge_repo(fake_github)
+    run_fix(fake_github, replace(AUTO_MERGE_CONFIG, rules=[RULE, VERIFY_RULE, plain_other]))
+    fake_github.calls.clear()
+
+    moved = replace(
+        AUTO_MERGE_CONFIG, rules=[RULE, PLAIN_RULE, verify_other], auto_merge=auto_merge
+    )
+    report = run_fix(fake_github, moved)
+
+    assert report.auto_merge == AUTO_MERGE_CANCELLED
+    assert (name, 1) not in fake_github.auto_merge_on
+    calls = fake_github.calls
+    writes = [i for i, c in enumerate(calls) if c.startswith("update ruleset")]
+    assert len(writes) == 2
+    assert calls.index(DISABLE_CALL) < writes[0]
+
+
+@pytest.mark.parametrize("auto_merge", [True, False])
+def test_failed_cancellation_writes_no_setting_or_ruleset(fake_github, auto_merge) -> None:
+    name = add_auto_merge_repo(fake_github)
+    run_fix(fake_github)
+    fake_github.repos[name].settings["delete_branch_on_merge"] = False
+    fake_github.disable_auto_merge_error = "GraphQL: auto-merge is still on"
+    fake_github.calls.clear()
+
+    report = run_fix(fake_github, replace(PLAIN_CONFIG, auto_merge=auto_merge))
+
+    assert report.outcome is Outcome.ERROR
+    assert report.detail == "GraphQL: auto-merge is still on"
+    assert [finding.rule_id for finding in report.findings] == ["gi", "rs", "dr"]
+    assert report.diffs
+    assert report.auto_merge == ""
+    assert not [c for c in fake_github.calls if c.startswith("settings") or "ruleset" in c]
+    [ruleset] = fake_github.repos[name].rulesets.values()
+    assert required_contexts(ruleset) == ["verify"]
+
+
+def test_cancellation_is_reported_when_a_later_write_fails(fake_github) -> None:
+    name = add_auto_merge_repo(fake_github)
+    run_fix(fake_github)
+    fake_github.repos[name].drop_ruleset_writes = True
+
+    report = run_fix(fake_github, PLAIN_CONFIG)
+
+    assert report.outcome is Outcome.ERROR
+    assert "differs from the request" in report.detail
+    assert report.auto_merge == AUTO_MERGE_CANCELLED
+
+
+def test_check_never_cancels_auto_merge(fake_github) -> None:
+    name = pending_auto_merge(fake_github, PLAIN_CONFIG)
+
+    report = process_repo(fake_github, PLAIN_CONFIG, repo_named(fake_github, "app"), fix=False)
+
+    assert report.auto_merge == ""
+    assert (name, 1) in fake_github.auto_merge_on
+    assert auto_merge_calls(fake_github) == []
 
 
 def test_repo_report_is_immutable() -> None:

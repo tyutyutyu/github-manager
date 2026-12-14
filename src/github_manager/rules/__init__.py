@@ -16,7 +16,7 @@ from github_manager.rules.base import (
 )
 from github_manager.rules.files import AgentFiles, FileSync, RequiredFiles, RequiredLines
 from github_manager.rules.renovate import RenovatePreset
-from github_manager.rules.ruleset import RepoRuleset, ruleset_matches
+from github_manager.rules.ruleset import RepoRuleset, required_contexts, ruleset_matches
 from github_manager.rules.settings import BranchStrategy, RepoSettings, RepoVisibility
 from github_manager.rules.workflows import DefaultBranchPushOnly, SelfHostedRunners
 from github_manager.rules.workspace import WorkspaceMembers
@@ -42,6 +42,7 @@ __all__ = [
     "SelfHostedRunners",
     "Workspace",
     "WorkspaceMembers",
+    "required_contexts",
     "ruleset_matches",
 ]
 
