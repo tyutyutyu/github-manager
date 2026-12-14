@@ -51,8 +51,9 @@ class FakeGitHub:
         self._counter = 0
         # (repo, number) of the pull requests with auto-merge on
         self.auto_merge_on: set[tuple[str, int]] = set()
-        # Error messages to raise from enable_auto_merge / merge_pr.
+        # Error messages to raise from enable_auto_merge / disable_auto_merge / merge_pr.
         self.auto_merge_error: str | None = None
+        self.disable_auto_merge_error: str | None = None
         self.merge_error: str | None = None
         # (repo, number) -> mergeStateStatus; a missing key is "BLOCKED".
         self.merge_states: dict[tuple[str, int], str] = {}
@@ -216,6 +217,12 @@ class FakeGitHub:
         if self.auto_merge_error:
             raise GitHubError(self.auto_merge_error)
         self.auto_merge_on.add((repo, pull.number))
+
+    def disable_auto_merge(self, repo: str, pull: PullRequest) -> None:
+        self.calls.append(f"disable auto-merge {pull.number}")
+        if self.disable_auto_merge_error:
+            raise GitHubError(self.disable_auto_merge_error)
+        self.auto_merge_on.discard((repo, pull.number))
 
     def merge_state(self, repo: str, pull: PullRequest) -> str:
         self.calls.append(f"merge state {pull.number}")

@@ -1,9 +1,10 @@
 ---
 id: TASK-63
 title: Cancel a pending auto-merge before the verify requirement is dropped
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T21:29:58Z'
+updated_date: '2026-12-12T23:24:24Z'
 labels: []
 dependencies: []
 references:
@@ -76,21 +77,54 @@ After a `fix` run no compliance pull request has a pending auto-merge request un
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 When the ruleset change of a run removes the verify check and the pull request has auto-merge on, the cancellation is called before the settings and ruleset writes, and the pull request has no pending auto-merge afterwards
-- [ ] #2 The same holds when the pull request branch is rebuilt in that run
-- [ ] #3 With auto_merge = true, a pending request is also cancelled when the requirement was already lost in an earlier run or the repository has no rulesets
-- [ ] #4 With auto_merge = false, a pending request is cancelled when this run removes the verify check, and is left alone when the check stays required or was never required
-- [ ] #5 When the cancellation fails or GitHub still returns an auto-merge request, no setting or ruleset is written and the repository is reported as error with its findings and the cause
-- [ ] #6 A switch from verify to verify / <job>, and a check kept because the files cannot be listed, do not cancel the request
-- [ ] #7 An eligible, up-to-date pull request with auto-merge on still gets no auto-merge call
-- [ ] #8 The report shows that auto-merge was cancelled, and check never cancels it
-- [ ] #9 The Auto-merge section of README.md documents the cancellation, its failure and the behaviour with auto_merge = false
+- [x] #1 When the ruleset change of a run removes the verify check and the pull request has auto-merge on, the cancellation is called before the settings and ruleset writes, and the pull request has no pending auto-merge afterwards
+- [x] #2 The same holds when the pull request branch is rebuilt in that run
+- [x] #3 With auto_merge = true, a pending request is also cancelled when the requirement was already lost in an earlier run or the repository has no rulesets
+- [x] #4 With auto_merge = false, a pending request is cancelled when this run removes the verify check, and is left alone when the check stays required or was never required
+- [x] #5 When the cancellation fails or GitHub still returns an auto-merge request, no setting or ruleset is written and the repository is reported as error with its findings and the cause
+- [x] #6 A switch from verify to verify / <job>, and a check kept because the files cannot be listed, do not cancel the request
+- [x] #7 An eligible, up-to-date pull request with auto-merge on still gets no auto-merge call
+- [x] #8 The report shows that auto-merge was cancelled, and check never cancels it
+- [x] #9 The Auto-merge section of README.md documents the cancellation, its failure and the behaviour with auto_merge = false
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 Every acceptance criterion is satisfied and covered by the named tests
-- [ ] #2 task dev:format && task verify exits 0
-- [ ] #3 README changes named in the plan are made and match the behaviour
-- [ ] #4 The final diff contains no unrelated changes, temporary files or secrets
+- [x] #1 Every acceptance criterion is satisfied and covered by the named tests
+- [x] #2 task dev:format && task verify exits 0
+- [x] #3 README changes named in the plan are made and match the behaviour
+- [x] #4 The final diff contains no unrelated changes, temporary files or secrets
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Easy GitHub started implementation on feature/TASK-63-cancel-a-pending-auto-merge-before-the-verify-re.
+
+The final solution follows the implementation plan in the description, with these decisions made during the work:
+- Only `verify` and `verify / <job>` of a trusted caller (`reusable_workflow_checks`) guard a request; a static `verify / legacy` does not.
+- Where a managed ruleset requires the check now, one ruleset must require it both now and after the run. Moving the requirement to another managed ruleset therefore cancels the request, because the writes are not atomic.
+- A cancellation is still reported when a later settings or ruleset write fails.
+- A failed cancellation stops the repository. This differs from the decision-6 consequence that auto-merge errors do not stop it; the task text wins and decision-6 was not edited.
+
+Validation on 2026-12-13: `task dev:format && task verify` exited 0 (916 passed, 1 skipped because GITHUB_MANAGER_SANDBOX_REPO is not set, coverage 99.39%). The live lifecycle test was not run.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+`fix` now cancels a pending auto-merge request on the compliance pull request before it writes settings and rulesets, when `verify` will not guard the request after the run. Before this, a request could outlive the requirement and GitHub could merge without `verify`.
+
+Changes:
+- `github.py`: `disable_auto_merge` calls `disablePullRequestAutoMerge` and raises unless the answer confirms that no request is left.
+- `engine.py`: the decision and the cancellation run between the pull request sync and the direct writes. A failure reports the repository as `error` with its findings and writes no setting or ruleset. With `auto_merge = false` only a `verify` check removed by this run triggers it.
+- `rules/ruleset.py`: shared helpers for the required contexts, the derivable checks and the current managed rulesets.
+- README: the Auto-merge section documents the cancellation, its failure and `auto_merge = false`.
+
+Verification: `task dev:format && task verify` exits 0 (916 passed, 1 skipped, coverage 99.39%). The sandbox test was skipped, so the mutation is tested only against fakes.
+
+Risks and follow-ups:
+- With `auto_merge = true`, a request made by a person without a required `verify` is also cancelled (intended, in the README).
+- When the requirement moves to another managed ruleset, the text `cancelled: the ruleset does not require verify` is imprecise.
+- The consequence in decision-6 that auto-merge errors never stop a repository no longer holds for cancellation.
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -519,10 +519,34 @@ auto-merge is turned on again whenever the pull request was updated; an untouche
 request that already has it gets no new call. If enabling auto-merge fails and the pull request's
 merge state (`mergeStateStatus`) is `CLEAN`, e.g. the `verify` check has already passed, the
 pull request is squash-merged right away. Any other
-auto-merge or merge error does not fail the repository: it is shown under the repository's line
-(`auto-merge  failed: ...`) and in the *Auto-merge* column of the job summary, and the rest of the
-fixes are kept. A repository that does not qualify shows `auto-merge  not enabled: verify is
-not required`. `check` never enables it.
+error of enabling auto-merge or merging does not fail the repository: it is shown under the
+repository's line (`auto-merge  failed: ...`) and in the *Auto-merge* column of the job summary,
+and the rest of the fixes are kept. A repository that does not qualify, and has no request to
+cancel, shows `auto-merge  not enabled: verify is not required`.
+
+**Cancellation.** A request made earlier must not outlive the `verify` requirement, so `fix` can
+turn auto-merge off on the open compliance pull request, before it writes the settings and the
+ruleset of the repository. A request stays when a managed ruleset, as it will be after the run,
+requires the check `verify`, or `verify / <job>` of a trusted caller (a `<job>` listed in
+`reusable_workflow_checks`; any other `verify / ...` name does not count). When managed rulesets
+require the check now, one of those must still require it after the run, so moving the requirement
+to another ruleset cancels the request. Otherwise:
+
+- with `auto_merge = true` it is cancelled, also when the requirement was lost in an earlier run
+  or the repository has no ruleset (no `repo_ruleset` rule, or rulesets are not available). This
+  also cancels a request that a person made;
+- with `auto_merge = false` it is cancelled only when the ruleset change of this run removes a
+  `verify` check that the ruleset requires now. A request on a pull request whose check was not
+  required before the run is **not** cancelled, whoever made it.
+
+A check that is kept because the files cannot be listed counts as required. When several managed
+rulesets share one name, the run writes none of them and leaves the request alone (unless it
+removes `verify` from another managed ruleset and no ruleset requires it both now and after the
+run). A cancellation is shown as `auto-merge  cancelled: the ruleset does not require verify`.
+If it fails, or GitHub still returns an auto-merge request, neither the settings nor the rulesets
+of the repository are written and the repository is reported as `error` with its findings and the
+cause (the pull request branch may already be updated); the next run tries again. `check` never
+enables or cancels auto-merge.
 
 ## Scheduled run
 

@@ -56,6 +56,14 @@ mutation($pullRequestId: ID!) {
 }
 """
 
+DISABLE_AUTO_MERGE_MUTATION = """
+mutation($pullRequestId: ID!) {
+  disablePullRequestAutoMerge(input: {pullRequestId: $pullRequestId}) {
+    pullRequest { autoMergeRequest { enabledAt } }
+  }
+}
+"""
+
 MERGE_STATE_QUERY = """
 query($id: ID!) {
   node(id: $id) { ... on PullRequest { mergeStateStatus } }
@@ -440,6 +448,14 @@ class GitHub:
     def enable_auto_merge(self, repo: str, pull: PullRequest) -> None:
         """Squash auto-merge; GitHub refuses it when the pull request can already be merged."""
         self.graphql(AUTO_MERGE_MUTATION, {"pullRequestId": pull.node_id})
+
+    def disable_auto_merge(self, repo: str, pull: PullRequest) -> None:
+        """Cancel the auto-merge request; raises unless GitHub's answer shows none is left."""
+        data = self.graphql(DISABLE_AUTO_MERGE_MUTATION, {"pullRequestId": pull.node_id})
+        result = data.get("disablePullRequestAutoMerge") if isinstance(data, dict) else None
+        node = result.get("pullRequest") if isinstance(result, dict) else None
+        if not isinstance(node, dict) or node.get("autoMergeRequest", True) is not None:
+            raise GitHubError(f"cancelling auto-merge of {repo}#{pull.number} is not confirmed")
 
     def merge_state(self, repo: str, pull: PullRequest) -> str:
         """The `mergeStateStatus` of the pull request, `UNKNOWN` when GitHub returns none."""

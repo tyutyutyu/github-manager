@@ -6,6 +6,7 @@ Setting and ruleset fixes are not files: they are applied to the repository dire
 import contextlib
 import difflib
 import traceback
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from fnmatch import fnmatchcase
@@ -13,7 +14,13 @@ from typing import Any, NamedTuple, Protocol
 
 from github_manager.config import Config
 from github_manager.github import GitHubError, PullRequest, Repo
-from github_manager.rules import Finding, FindingKind, RepoRuleset, ruleset_matches
+from github_manager.rules import (
+    Finding,
+    FindingKind,
+    RepoRuleset,
+    required_contexts,
+    ruleset_matches,
+)
 from github_manager.rules.base import COMMON_PROFILE, Rule
 
 
@@ -34,6 +41,7 @@ class GitHubApi(Protocol):
     def create_pr(self, repo: str, base: str, head: str, title: str, body: str) -> PullRequest: ...
     def update_pr(self, repo: str, number: int, title: str, body: str) -> None: ...
     def enable_auto_merge(self, repo: str, pull: PullRequest) -> None: ...
+    def disable_auto_merge(self, repo: str, pull: PullRequest) -> None: ...
     def merge_state(self, repo: str, pull: PullRequest) -> str: ...
     def merge_pr(self, repo: str, number: int) -> None: ...
     def close_pr(self, repo: str, number: int, comment: str) -> None: ...
@@ -51,6 +59,7 @@ class GitHubApi(Protocol):
 # to enable auto-merge on such a pull request.
 MERGEABLE_NOW = "CLEAN"
 VERIFY_NOT_REQUIRED = "not enabled: verify is not required"
+AUTO_MERGE_CANCELLED = "cancelled: the ruleset does not require verify"
 # Only this required workflow check makes a repository eligible for auto-merge.
 VERIFY_CHECK = "verify"
 # The commit is made on `<branch>-staging`, then the branch is moved onto it in one step: a pull
@@ -430,18 +439,101 @@ def _fix(api: GitHubApi, config: Config, repo: Repo, evaluation: _Evaluation) ->
         api, config, repo, evaluation.base_sha, evaluation.report, evaluation.changes
     )
     outcome, pull = sync.outcome, sync.pull
-    settings = workspace.setting_changes()
-    if settings:
-        api.update_repo_settings(repo.full_name, settings)
-    rulesets = workspace.ruleset_changes()
-    for change in rulesets:
-        _apply_ruleset(api, repo.full_name, change)
-    if (settings or rulesets) and outcome is Outcome.NEEDS_FIX:
+    cancelled = _cancel_unguarded_auto_merge(api, config, repo, evaluation, pull)
+    try:
+        applied = _apply_direct_changes(api, repo.full_name, workspace)
+    except Exception as exc:
+        if not cancelled:
+            raise
+        # The request is already off, which the error report must not hide.
+        return replace(
+            evaluation.report,
+            outcome=Outcome.ERROR,
+            detail=_error_detail(exc),
+            auto_merge=cancelled,
+        )
+    if applied and outcome is Outcome.NEEDS_FIX:
         outcome = Outcome.SETTINGS_UPDATED
-    report = replace(evaluation.report, outcome=outcome, detail=sync.detail)
-    if config.auto_merge and pull is not None:
+    report = replace(evaluation.report, outcome=outcome, detail=sync.detail, auto_merge=cancelled)
+    if config.auto_merge and pull is not None and not cancelled:
         report = replace(report, auto_merge=_auto_merge(api, config, repo, workspace, report, pull))
     return report
+
+
+def _apply_direct_changes(api: GitHubApi, repo: str, workspace: RemoteWorkspace) -> bool:
+    """Write the settings, then the rulesets; True when there was anything to write."""
+    settings = workspace.setting_changes()
+    if settings:
+        api.update_repo_settings(repo, settings)
+    rulesets = workspace.ruleset_changes()
+    for change in rulesets:
+        _apply_ruleset(api, repo, change)
+    return bool(settings or rulesets)
+
+
+def _cancel_unguarded_auto_merge(
+    api: GitHubApi,
+    config: Config,
+    repo: Repo,
+    evaluation: _Evaluation,
+    pull: PullRequest | None,
+) -> str:
+    """Turn off a pending auto-merge request that `verify` will not guard after this run.
+
+    Runs before the settings and the ruleset are written, and a failure stops the
+    repository, so a ruleset is never weakened while the request is pending. `pull` is as
+    read before the sync: a rebuilt branch may still have the request.
+    """
+    if pull is None or not pull.auto_merge or not _loses_verify_guard(config, repo, evaluation):
+        return ""
+    api.disable_auto_merge(repo.full_name, pull)
+    return AUTO_MERGE_CANCELLED
+
+
+def _loses_verify_guard(config: Config, repo: Repo, evaluation: _Evaluation) -> bool:
+    """Whether a pending auto-merge request has to be cancelled.
+
+    Where a managed ruleset requires `verify` now, one ruleset must require it both now and
+    after this run, else the writes can leave the request unguarded. Where none does, the
+    request is cancelled only with `auto_merge` on, when none will, and not among several
+    managed rulesets of one name, which the run does not write.
+    """
+    workspace = evaluation.workspace
+    pending = {change.name: change.payload for change in workspace.ruleset_changes()}
+    rules = [
+        rule
+        for rule in config.rules
+        if isinstance(rule, RepoRuleset) and _rule_applies(rule, repo, evaluation.report.profile)
+    ]
+    contexts = _verify_contexts(rules)
+    before: set[str] = set()
+    after: set[str] = set()
+    ambiguous = False
+    for rule in rules:
+        name = rule.ruleset_name
+        current = rule.current_rulesets(workspace)
+        ambiguous = ambiguous or len(current) > 1
+        if _requires_any(current, contexts):
+            before.add(name)
+        if _requires_any([pending[name]] if name in pending else current, contexts):
+            after.add(name)
+    if before:
+        return not before & after
+    return config.auto_merge and not after and not ambiguous
+
+
+def _verify_contexts(rules: Iterable[RepoRuleset]) -> set[str]:
+    """`verify` and `verify / <job>` of the trusted reusable workflow callers of the rules."""
+    contexts = {VERIFY_CHECK}
+    for rule in rules:
+        if rule.required_workflow_check == VERIFY_CHECK:
+            contexts |= rule.derivable_checks()
+    return contexts
+
+
+def _requires_any(rulesets: Iterable[dict[str, Any]], contexts: set[str]) -> bool:
+    """True when one of the rulesets requires one of the status checks."""
+    return any(required_contexts(ruleset) & contexts for ruleset in rulesets)
 
 
 def _auto_merge(
