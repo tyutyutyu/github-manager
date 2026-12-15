@@ -33,7 +33,15 @@ task repos:check -- -r owner/my-repo     # one repository (bare name if unambigu
 task repos:check -- -o tyutyutyu-org     # one owner only
 task repos:fix                           # open or refresh pull requests
 task repos:check -- -v                   # also list compliant repositories
+uv run github-manager owners             # configured owners as a JSON array
+uv run github-manager owners -r OWNER/my-repo   # only the owner of this repository
 ```
+
+`owners` needs no token and calls no API; the `enforce` workflow builds its job matrix from
+it. `-r` / `--repo` here takes exactly one `OWNER/NAME` with a configured owner in any case,
+and the output spells the owner as `owners` does. A bare name, an empty part, a second `/`
+or an owner that is not configured exits with `2`. It does not check that the repository
+exists.
 
 Output: one line per repository with a symbol and its result, then its findings aligned
 in columns (`fix` or `manual`, rule id, message). Compliant repositories are hidden unless
@@ -577,7 +585,12 @@ enables or cancels auto-merge.
 
 [.github/workflows/enforce.yml](.github/workflows/enforce.yml) runs `fix` daily and can
 be started by hand (`check` or `fix`, optionally one repository). It runs one job per
-owner, and each job reads that owner's token secret (see [Tokens](#tokens)).
+owner, and each job issues that owner's token (see [Tokens](#tokens)).
+
+A first job, without secrets or tokens, runs `github-manager owners` with the repository
+input (see [Usage](#usage)). Without an input, as in the scheduled run, every configured owner
+gets a job; with `OWNER/NAME`, only that owner does. An invalid input fails the run before any
+`enforce` job starts; a repository that does not exist fails in the `enforce` job.
 
 The scheduled run passes `--exit-zero`, so a red run means an error (exit code `2`: a
 configuration, API, installation or unexpected error), not remaining findings. Findings
@@ -645,8 +658,9 @@ Without Administration access, a setting GitHub does not return is reported as *
 ("not readable"); one it does return cannot be changed, and `fix` reports the repository
 as an error (HTTP 403).
 
-Adding an owner: add it to `owners`, install the App on it, and add an `owner` entry to
-the job matrix in [.github/workflows/enforce.yml](.github/workflows/enforce.yml).
+Adding an owner: add it to `owners`, install the App on it, and in
+[.github/workflows/enforce.yml](.github/workflows/enforce.yml) add its read token step and
+pass that token to "Apply rules" as `GH_READ_TOKEN_<OWNER>`. The job matrix follows `owners`.
 
 Running locally: `GH_TOKEN` can hold an installation token or a personal access token
 (then use `-o` to limit the run to its owner), or the `gh` CLI login is used, which works when your account has admin

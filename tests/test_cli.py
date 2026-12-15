@@ -464,3 +464,54 @@ def test_conflicting_rules_exit_with_error_and_other_repositories_continue(
     assert "owner/good" in out
     assert fake_github.pulls["owner/bad"] == {}
     assert len(fake_github.pulls["owner/good"]) == (command == "fix")
+
+
+@pytest.fixture
+def two_owners_path(tmp_path: Path) -> Path:
+    path = tmp_path / "two-owners.toml"
+    path.write_text(CONFIG.replace('owners = ["owner"]', 'owners = ["Zed", "acme-org"]'))
+    return path
+
+
+def select_owners(config_path: Path, *args: str) -> int:
+    def no_api() -> cli.GitHubApi:
+        raise AssertionError("the owner selection must not create an API client")
+
+    return main(["--config", str(config_path), "owners", *args], api_factory=no_api)
+
+
+@pytest.mark.parametrize("args", [[], ["--repo", ""]])
+def test_owners_without_repository_lists_all_in_configuration_order(
+    two_owners_path, capsys, args
+) -> None:
+    assert select_owners(two_owners_path, *args) == EXIT_OK
+    assert capsys.readouterr().out == '["Zed", "acme-org"]\n'
+
+
+@pytest.mark.parametrize(
+    ("repo", "expected"),
+    [("zed/app", "Zed"), ("ZED/App", "Zed"), ("Acme-Org/app", "acme-org")],
+)
+def test_owners_selects_the_configured_owner_of_the_repository(
+    two_owners_path, monkeypatch, capsys, repo, expected
+) -> None:
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")  # the line is parsed: never coloured
+    assert select_owners(two_owners_path, "--repo", repo) == EXIT_OK
+    assert capsys.readouterr().out == f'["{expected}"]\n'
+
+
+@pytest.mark.parametrize("repo", ["app", "zed", "/app", "zed/", "/", "zed/app/x", "-zed"])
+def test_owners_rejects_a_repository_that_is_not_owner_and_name(
+    two_owners_path, capsys, repo
+) -> None:
+    assert select_owners(two_owners_path, f"--repo={repo}") == EXIT_ERROR
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == f"error: invalid repository '{repo}': expected OWNER/NAME\n"
+
+
+def test_owners_rejects_an_owner_that_is_not_configured(two_owners_path, capsys) -> None:
+    assert select_owners(two_owners_path, "--repo", "zedd/app") == EXIT_ERROR
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "error: owner not configured: 'zedd' (in 'zedd/app')\n"

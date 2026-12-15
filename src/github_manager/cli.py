@@ -1,6 +1,7 @@
-"""Command line interface: `check`, `fix` and `repos`."""
+"""Command line interface: `check`, `fix`, `repos` and `owners`."""
 
 import argparse
+import json
 import os
 import sys
 from collections import Counter
@@ -69,6 +70,12 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--diff", action="store_true", help="show the changes a fix would make")
     fix = commands.add_parser("fix", help="open or refresh one pull request per repository")
     repos = commands.add_parser("repos", help="list the repositories the rules apply to")
+    owners = commands.add_parser(
+        "owners", help="print the owners a run covers as JSON; needs no token"
+    )
+    owners.add_argument(
+        "-r", "--repo", default="", help="only the owner of this OWNER/NAME (empty: all owners)"
+    )
     for command in (check, fix, repos):
         command.add_argument(
             "-o",
@@ -96,11 +103,29 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _select_owners(owners: list[str], repo: str) -> list[str]:
+    """All configured owners without `repo`, else the one of `repo` (OWNER/NAME, any case),
+    spelled as configured."""
+    if not repo:
+        return owners
+    parts = repo.split("/")
+    if len(parts) != 2 or not all(parts):
+        raise ConfigError(f"invalid repository {repo!r}: expected OWNER/NAME")
+    selected = [owner for owner in owners if owner.lower() == parts[0].lower()]
+    if not selected:
+        raise ConfigError(f"owner not configured: {parts[0]!r} (in {repo!r})")
+    return selected
+
+
 def main(argv: Sequence[str] | None = None, api_factory: ApiFactory = _default_api) -> int:
     args = build_parser().parse_args(argv)
     console = _console()
     try:
         config = load_config(args.config)
+        if args.command == "owners":
+            # Plain stdout, before any API client: a workflow parses the line and has no token.
+            sys.stdout.write(json.dumps(_select_owners(config.owners, args.repo)) + "\n")
+            return EXIT_OK
         api = api_factory()
         repos = select_repos(api, config, getattr(args, "repo", []), args.owner)
     except (ConfigError, GitHubError) as exc:
