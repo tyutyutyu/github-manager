@@ -46,6 +46,7 @@ class RepoRuleset(Rule):
     """
 
     type_name: ClassVar[str] = "repo_ruleset"
+    writes_files: ClassVar[bool] = False
 
     required_status_checks: dict[str, list[str]] = field(default_factory=dict)
     strict_required_status_checks: bool = False

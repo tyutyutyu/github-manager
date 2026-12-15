@@ -1,9 +1,10 @@
 ---
 id: TASK-65
 title: Report rules that undo each other as an error before any write
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T21:30:04Z'
+updated_date: '2026-12-15T22:12:00Z'
 labels: []
 dependencies: []
 references:
@@ -65,20 +66,34 @@ When the file rules that apply to a repository cannot all be satisfied together,
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Two file_sync rules with different templates for one path give an error result that names the path and both rule ids, in both rule orders, in check and in fix
-- [ ] #2 A file_sync rule and a required_lines rule on one path conflict when the template lacks the managed block, and do not conflict when the template contains it
-- [ ] #3 A conflict is also reported when another file has a valid pending change, and nothing is written to that repository: no branch, pull request, setting or ruleset
-- [ ] #4 The run exits with 2 on a conflict, also with --exit-zero, and the other repositories are still processed
-- [ ] #5 Two required_lines rules with separate managed blocks in one file, and two file_sync rules limited to disjoint profiles, are not conflicts
-- [ ] #6 A single rule of each file-writing type never conflicts with itself
-- [ ] #7 The conflict check adds no GitHub request and leaves the findings and diffs of repositories without a conflict unchanged
-- [ ] #8 README.md documents the conflict error
+- [x] #1 Two file_sync rules with different templates for one path give an error result that names the path and both rule ids, in both rule orders, in check and in fix
+- [x] #2 A file_sync rule and a required_lines rule on one path conflict when the template lacks the managed block, and do not conflict when the template contains it
+- [x] #3 A conflict is also reported when another file has a valid pending change, and nothing is written to that repository: no branch, pull request, setting or ruleset
+- [x] #4 The run exits with 2 on a conflict, also with --exit-zero, and the other repositories are still processed
+- [x] #5 Two required_lines rules with separate managed blocks in one file, and two file_sync rules limited to disjoint profiles, are not conflicts
+- [x] #6 A single rule of each file-writing type never conflicts with itself
+- [x] #7 The conflict check adds no GitHub request and leaves the findings and diffs of repositories without a conflict unchanged
+- [x] #8 README.md documents the conflict error
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 Every acceptance criterion is satisfied and covered by the named tests
-- [ ] #2 task dev:format && task verify exits 0
-- [ ] #3 README changes named in the plan are made and match the behaviour
-- [ ] #4 The final diff contains no unrelated changes, temporary files or secrets
+- [x] #1 Every acceptance criterion is satisfied and covered by the named tests
+- [x] #2 task dev:format && task verify exits 0
+- [x] #3 README changes named in the plan are made and match the behaviour
+- [x] #4 The final diff contains no unrelated changes, temporary files or secrets
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Easy GitHub started implementation on feature/TASK-65-report-rules-that-undo-each-other-as-an-error-be.
+
+Finalization 2026-12-15: `task dev:format && task verify` exit 0 (1043 passed, 1 skipped, coverage 99.42%). `task repos:check` (read-only): 49 repositories, 33 compliant, 16 needs fix, no error and no 'conflicting rules' detail, so no managed repository is newly reported as a conflict. AgentFiles now runs after the other file rules and before RepoRuleset; findings stay in config order. RequiredLines splits lines only on LF/CRLF/CR, adds no blank separator when remove_lines holds a blank entry, and rejects a comment with surrounding whitespace (README updated).
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The engine now reports a repository as `error` when its applicable file rules cannot all be satisfied together. After the first pass, every rule that writes files (`Rule.writes_files`) is applied again to the pending content via `RemoteWorkspace.try_apply`, which restores the pending files; a rule that still returns a PULL_REQUEST finding conflicts. The detail names each path and the sorted ids of the rules that wrote it or still want to change it (`conflicting rules for <path>: <ids>`). The check runs in check and fix before any write, keeps the first-pass findings, and adds no GitHub request because non-writing rules are skipped. The CLI exits with 2 also with --exit-zero, and other repositories are still processed. To avoid false self-conflicts, AgentFiles runs after the other file rules, and RequiredLines became idempotent for form feed/U+2028, blank remove_lines entries, and comments with whitespace (now a config error). README documents the error in the behaviour list and the file_sync section. Verification: task dev:format && task verify exit 0 (1043 passed, 1 skipped); task repos:check shows no conflict on the managed repositories. Risk: the second pass parses workflow files twice (CPU only).
+<!-- SECTION:FINAL_SUMMARY:END -->

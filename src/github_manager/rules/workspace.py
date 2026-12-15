@@ -33,6 +33,7 @@ class WorkspaceMembers(Rule):
     """
 
     type_name: ClassVar[str] = "workspace_members"
+    writes_files: ClassVar[bool] = False
 
     path: str = DEFAULT_MANIFEST
 

@@ -365,6 +365,7 @@ class DefaultBranchPushOnly(Rule):
     """
 
     type_name: ClassVar[str] = "default_branch_push_only"
+    writes_files: ClassVar[bool] = False
 
     path: str
 

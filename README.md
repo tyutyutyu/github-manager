@@ -15,6 +15,10 @@ Validates the GitHub repositories of several owners (users and organizations, li
 - A repository whose default branch equals the configured `branch` or its
   `<branch>-staging` branch is reported as `error` and left untouched, because both
   branches are force-updated and deleted.
+- A repository whose file rules cannot all be satisfied together (e.g. two `file_sync`
+  rules with different templates for one path) is reported as `error`, naming the paths and
+  the rule ids, and nothing is written to it. A rule conflicts when, on the content left
+  after all rules ran, it would still change a file.
 - Archived repositories and forks are skipped; anything else can be excluded globally or
   per rule with shell globs (`exclude = ["old-*"]`).
 - Files and repository settings go through the GitHub REST/GraphQL API (standard library).
@@ -107,7 +111,7 @@ error.
 | `path` | string | yes | | file holding the block |
 | `lines` | multi-line string | yes | | content of the managed block |
 | `remove_lines` | list of strings | no | `[]` | lines that must not appear |
-| `comment` | string | no | `#` | comment prefix of the block markers |
+| `comment` | string | no | `#` | comment prefix of the block markers, without surrounding whitespace |
 
 **Fix:** replaces or appends the block, deletes the `remove_lines`; existing lines keep
 their line endings (LF or CRLF), new lines get the file's dominant one.
@@ -150,6 +154,13 @@ config that does not extend `preset`.
 | `source_repo` | string | no | | `OWNER/NAME` of the repository holding the template; read through the API (token per owner, see [Tokens](#tokens)), at most once per run and source |
 
 **Fix:** overwrites the file.
+
+**Reported as error:** after all rules that apply to the repository ran, one of them would
+still change `path` (e.g. a second `file_sync` rule with another template, or a
+`required_lines` rule whose block the template does not contain). A template with malformed
+block markers is not a conflict: `required_lines` reports it as manual. The detail is
+`conflicting rules for <path>: <rule ids>`; make the rules agree, or keep them apart with
+`profiles`, `only` or `exclude`.
 
 **Reported as manual:** a `source_repo` source that is not readable (missing file or
 repository, or no access); nothing is written then.

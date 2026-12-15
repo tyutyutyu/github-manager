@@ -2,6 +2,7 @@
 
 from collections import Counter
 from dataclasses import dataclass, field
+from io import StringIO
 from pathlib import Path
 from typing import Any, ClassVar, Self
 
@@ -35,11 +36,15 @@ class RequiredLines(Rule):
 
     @classmethod
     def _build(cls, options: Options, base_dir: Path, **common: Any) -> Self:
+        comment = options.text("comment", "#")
+        # The markers are compared with stripped lines, so the block would never be found.
+        if comment != comment.strip():
+            raise ValueError("'comment' must not have surrounding whitespace")
         return cls(
             path=options.text("path", REQUIRED),
             lines=options.text_block("lines", REQUIRED),
             remove_lines=options.text_list("remove_lines", []),
-            comment=options.text("comment", "#"),
+            comment=comment,
             **common,
         )
 
@@ -54,7 +59,8 @@ class RequiredLines(Rule):
     def apply(self, workspace: Workspace) -> list[Finding]:
         content = workspace.read(self.path) or ""
         newline = line_ending(content)
-        current = content.splitlines(keepends=True)
+        # Only LF, CRLF and CR end a line: a form feed or U+2028 stays inside its line.
+        current = StringIO(content, newline="").readlines()
         stripped = [line.strip() for line in current]
         begins = [i for i, line in enumerate(stripped) if line == self.begin_marker]
         ends = [i for i, line in enumerate(stripped) if line == self.end_marker]
@@ -74,7 +80,8 @@ class RequiredLines(Rule):
         before = [line for line in before if line.strip() not in unwanted]
         after = [line for line in after if line.strip() not in unwanted]
         removed = [line for line in current if line.strip() in unwanted]
-        if not begins and before and before[-1].strip():
+        # A separator that `remove_lines` would delete again is not added.
+        if not begins and "" not in unwanted and before and before[-1].strip():
             before.append(newline)
         lines = [*before, *new_block, *after]
         result = "".join(line if line.endswith(("\n", "\r")) else line + newline for line in lines)
@@ -153,6 +160,7 @@ class RequiredFiles(Rule):
     """
 
     type_name: ClassVar[str] = "required_files"
+    writes_files: ClassVar[bool] = False
 
     paths: list[str]
 

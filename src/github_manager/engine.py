@@ -15,6 +15,7 @@ from typing import Any, NamedTuple, Protocol
 from github_manager.config import Config
 from github_manager.github import GitHubError, PullRequest, Repo
 from github_manager.rules import (
+    AgentFiles,
     Finding,
     FindingKind,
     RepoRuleset,
@@ -110,6 +111,13 @@ class _PullRequestSync(NamedTuple):
     pull: PullRequest | None
 
 
+class _Applied(NamedTuple):
+    """One rule applied to a workspace."""
+
+    findings: list[Finding]
+    paths: frozenset[str]
+
+
 class RepoFileCache:
     """Files of other repositories, read once per run and shared by every workspace."""
 
@@ -150,6 +158,7 @@ class RemoteWorkspace:
         self._paths = api.tree_paths(repo, sha)
         self._original: dict[str, str | None] = {}
         self._written: dict[str, str] = {}
+        self._rule_paths: set[str] = set()  # written by the rule being applied
         self._settings: dict[str, Any] | None = None
         self._changed_settings: dict[str, Any] = {}
         self._rulesets: list[dict[str, Any]] | None = None
@@ -182,6 +191,21 @@ class RemoteWorkspace:
 
     def write(self, path: str, content: str) -> None:
         self._written[path] = content
+        self._rule_paths.add(path)
+
+    def apply(self, rule: Rule) -> _Applied:
+        """The findings of `rule` and the paths it wrote."""
+        self._rule_paths = set()
+        findings = rule.apply(self)
+        return _Applied(findings, frozenset(self._rule_paths))
+
+    def try_apply(self, rule: Rule) -> _Applied:
+        """Like `apply`, but the pending files stay as they were."""
+        pending = dict(self._written)
+        try:
+            return self.apply(rule)
+        finally:
+            self._written = pending
 
     def paths(self, prefix: str) -> list[str] | None:
         if self._paths is None:
@@ -400,7 +424,10 @@ def _evaluate(
     profile: str,
     repo_files: RepoFileCache | None,
 ) -> _Evaluation | RepoReport:
-    """Apply the rules; a repository without commits is skipped with a ready report."""
+    """Apply the rules.
+
+    A repository without commits or with conflicting rules gets a ready report.
+    """
     base_sha = api.branch_sha(repo.full_name, repo.default_branch)
     if base_sha is None:
         return RepoReport(
@@ -408,7 +435,8 @@ def _evaluate(
         )
 
     workspace = RemoteWorkspace(api, repo.full_name, base_sha, repo.default_branch, repo_files)
-    findings = _apply_rules(config, repo, profile, workspace)
+    rules = [rule for rule in config.rules if _rule_applies(rule, repo, profile)]
+    findings, writers = _apply_rules(rules, workspace)
     changes = workspace.changes()
     report = RepoReport(
         repo.full_name,
@@ -417,19 +445,52 @@ def _evaluate(
         diffs=[workspace.diff(path) for path in changes],
         profile=profile,
     )
+    conflict = _rule_conflict(rules, workspace, writers)
+    if conflict:
+        return replace(report, outcome=Outcome.ERROR, detail=conflict)
     return _Evaluation(report, workspace, base_sha, changes)
 
 
 def _apply_rules(
-    config: Config, repo: Repo, profile: str, workspace: RemoteWorkspace
-) -> list[Finding]:
-    """The findings in config order; ruleset rules run last, so they see every pending write."""
-    applicable = [rule for rule in config.rules if _rule_applies(rule, repo, profile)]
-    ordered = [rule for rule in applicable if not isinstance(rule, RepoRuleset)] + [
-        rule for rule in applicable if isinstance(rule, RepoRuleset)
-    ]
-    found = {id(rule): rule.apply(workspace) for rule in ordered}
-    return [finding for rule in applicable for finding in found[id(rule)]]
+    rules: list[Rule], workspace: RemoteWorkspace
+) -> tuple[list[Finding], dict[str, set[str]]]:
+    """The findings in config order, and the ids of the rules that wrote each path."""
+    applied = {id(rule): workspace.apply(rule) for rule in sorted(rules, key=_apply_order)}
+    writers: dict[str, set[str]] = {}
+    for rule in rules:
+        for path in applied[id(rule)].paths:
+            writers.setdefault(path, set()).add(rule.id)
+    return [finding for rule in rules for finding in applied[id(rule)].findings], writers
+
+
+def _apply_order(rule: Rule) -> int:
+    """Agent files run after the other rules, so they see a pending `AGENTS.md`; ruleset
+    rules run last, so they see every pending write."""
+    if isinstance(rule, RepoRuleset):
+        return 2
+    return 1 if isinstance(rule, AgentFiles) else 0
+
+
+def _rule_conflict(
+    rules: list[Rule], workspace: RemoteWorkspace, writers: dict[str, set[str]]
+) -> str:
+    """Why the file rules cannot all be satisfied together; empty when they can.
+
+    Every rule that writes files is tried again on the pending files: one that still wants
+    a change was undone by another rule, so the repository could never become compliant.
+    """
+    conflicts: dict[str, set[str]] = {}
+    for rule in rules:
+        if not rule.writes_files:
+            continue
+        again = workspace.try_apply(rule)
+        if any(finding.kind is FindingKind.PULL_REQUEST for finding in again.findings):
+            for path in again.paths:
+                conflicts.setdefault(path, set(writers.get(path, ()))).add(rule.id)
+    return "; ".join(
+        f"conflicting rules for {path}: {', '.join(sorted(ids))}"
+        for path, ids in sorted(conflicts.items())
+    )
 
 
 def _fix(api: GitHubApi, config: Config, repo: Repo, evaluation: _Evaluation) -> RepoReport:
