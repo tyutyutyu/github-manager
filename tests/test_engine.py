@@ -1868,3 +1868,223 @@ def test_a_removed_workflow_drops_the_check_once_the_listing_recovers(fake_githu
     state.tree_listable = True
     run_fix(fake_github, config)
     assert required_contexts(state.rulesets[ruleset_id]) == []
+
+
+def sync_rule(rule_id: str, path: str, content: str, **keys: Any) -> FileSync:
+    return FileSync(id=rule_id, path=path, source="template", content=content, **keys)
+
+
+# A rule and a ruleset rule that would both write directly to a repository without a conflict.
+DIRECT_RULES = (SETTINGS_RULE, RULESET_RULE)
+MANAGED_BLOCK = "# >>> github-manager: gi\n.env\n# <<< github-manager: gi\n"
+
+
+def assert_conflict(fake_github, rules, *, fix: bool, detail: str) -> RepoReport:
+    """The repository `app` is an error with `detail` and only reads reached GitHub."""
+    name = "owner/app"
+    fake_github.repos[name].settings["delete_branch_on_merge"] = False
+    config = Config(owners=["owner"], rules=[*rules, *DIRECT_RULES])
+
+    report = process_repo(fake_github, config, repo_named(fake_github, "app"), fix=fix)
+
+    assert report.outcome is Outcome.ERROR
+    assert report.detail == detail
+    assert all(call.startswith("read ") for call in fake_github.calls)
+    assert fake_github.pulls[name] == {}
+    assert list(fake_github.repos[name].branches) == ["main"]
+    return report
+
+
+@pytest.mark.parametrize("fix", [False, True], ids=["check", "fix"])
+@pytest.mark.parametrize("unrelated_change", [False, True])
+@pytest.mark.parametrize("order", [("a", "b"), ("b", "a")])
+def test_file_sync_rules_with_different_templates_conflict(
+    fake_github, order, unrelated_change, fix
+) -> None:
+    rules = [sync_rule(f"sync-{content}", "x", f"{content}\n") for content in order]
+    if unrelated_change:
+        rules.append(sync_rule("other", "y", "new\n"))
+    # The last write equals the repository, so the pending changes alone would not show it.
+    fake_github.add_repo("app", {"x": f"{order[-1]}\n", "y": "old\n"})
+
+    report = assert_conflict(
+        fake_github, rules, fix=fix, detail="conflicting rules for x: sync-a, sync-b"
+    )
+
+    assert {"sync-a", "sync-b"} <= set(finding_ids(report))
+
+
+@pytest.mark.parametrize("fix", [False, True], ids=["check", "fix"])
+@pytest.mark.parametrize("unrelated_change", [False, True])
+@pytest.mark.parametrize("sync_first", [False, True])
+def test_file_sync_template_without_the_managed_block_conflicts(
+    fake_github, sync_first, unrelated_change, fix
+) -> None:
+    sync = sync_rule("sync", ".gitignore", "dist/\n")
+    rules = [sync, RULE] if sync_first else [RULE, sync]
+    if unrelated_change:
+        rules.append(sync_rule("other", "y", "new\n"))
+    fake_github.add_repo("app", {".gitignore": f"dist/\n\n{MANAGED_BLOCK}", "y": "old\n"})
+
+    assert_conflict(
+        fake_github, rules, fix=fix, detail="conflicting rules for .gitignore: gi, sync"
+    )
+
+
+@pytest.mark.parametrize("sync_first", [False, True])
+def test_file_sync_template_with_the_managed_block_does_not_conflict(
+    fake_github, sync_first
+) -> None:
+    template = f"dist/\n\n{MANAGED_BLOCK}"
+    sync = sync_rule("sync", ".gitignore", template)
+    rules = [sync, RULE] if sync_first else [RULE, sync]
+    name = fake_github.add_repo("app", {".gitignore": "build/\n"})
+    config = Config(owners=["owner"], rules=rules)
+
+    report = process_repo(fake_github, config, repo_named(fake_github, "app"), fix=True)
+
+    assert report.outcome is Outcome.PR_CREATED
+    assert fake_github.files_at(name, config.branch)[".gitignore"] == template
+
+
+def test_every_conflicting_path_is_named(fake_github) -> None:
+    rules = [
+        sync_rule("y2", "y", "2\n"),
+        sync_rule("y1", "y", "1\n"),
+        sync_rule("x2", "x", "2\n"),
+        sync_rule("x1", "x", "1\n"),
+    ]
+    fake_github.add_repo("app", {})
+
+    assert_conflict(
+        fake_github,
+        rules,
+        fix=True,
+        detail="conflicting rules for x: x1, x2; conflicting rules for y: y1, y2",
+    )
+
+
+def test_separate_managed_blocks_in_one_file_do_not_conflict(fake_github) -> None:
+    second = RequiredLines.from_options(
+        {"id": "second", "path": ".gitignore", "lines": "dist/"}, Path()
+    )
+    fake_github.add_repo("app", {})
+    config = Config(owners=["owner"], rules=[RULE, second])
+
+    report = process_repo(fake_github, config, repo_named(fake_github, "app"), fix=True)
+
+    assert report.outcome is Outcome.PR_CREATED
+
+
+@pytest.mark.parametrize("name", ["app", "app-backlog"])
+def test_file_sync_rules_of_disjoint_profiles_do_not_conflict(fake_github, name) -> None:
+    rules = [
+        sync_rule("common-sync", "x", "a\n"),
+        sync_rule("backlog-sync", "x", "b\n", profiles=["backlog"]),
+    ]
+    fake_github.add_repo(name, {})
+    config = Config(owners=["owner"], rules=rules, profiles={"backlog": ["*-backlog"]})
+
+    report = process_repo(fake_github, config, repo_named(fake_github, name), fix=True)
+
+    assert report.outcome is Outcome.PR_CREATED
+
+
+@pytest.mark.parametrize(
+    ("rule", "files"),
+    [
+        (RULE, {".gitignore": "dist/"}),
+        (RULE, {".gitignore": "a\r\n# >>> github-manager: gi\r\n# <<< github-manager: gi"}),
+        (RULE, {".gitignore": "a\x0cb\n"}),
+        (RULE, {".gitignore": "a\u2028b\n"}),
+        (replace(RULE, remove_lines=[" "]), {".gitignore": "a\n"}),
+        (RenovatePreset(id="rn", preset="local>o/c", remove_extends=[]), {}),
+        (
+            RenovatePreset(id="rn", preset="local>o/c", remove_extends=["config:base"]),
+            {"renovate.json": '{"extends": ["config:base"]}'},
+        ),
+        (sync_rule("sync", "x", "a\n"), {"x": "b\n"}),
+        (RUNNERS_RULE, {".github/workflows/ci.yml": UBUNTU_WORKFLOW}),
+        (AgentFiles(id="agents", max_bytes=100), {"AGENTS.md": "# Agents\n"}),
+    ],
+)
+def test_a_single_file_rule_never_conflicts_with_itself(fake_github, rule, files) -> None:
+    fake_github.add_repo("app", files, settings={"visibility": "private"})
+    config = Config(owners=["owner"], rules=[rule])
+    repo = repo_named(fake_github, "app")
+
+    assert process_repo(fake_github, config, repo, fix=False).outcome is Outcome.NEEDS_FIX
+    assert process_repo(fake_github, config, repo, fix=True).outcome is Outcome.PR_CREATED
+
+
+AGENTS_BEFORE_SYNC = (
+    AgentFiles(id="agents", max_bytes=100),
+    sync_rule("sync", "AGENTS.md", "# Agents\n"),
+)
+
+
+def test_agent_files_sees_an_agents_file_that_a_later_rule_creates(fake_github) -> None:
+    name = fake_github.add_repo("app", {})
+    config = Config(owners=["owner"], rules=list(AGENTS_BEFORE_SYNC))
+
+    report = process_repo(fake_github, config, repo_named(fake_github, "app"), fix=True)
+
+    assert report.outcome is Outcome.PR_CREATED
+    assert finding_ids(report) == ["agents", "sync"]
+    files = fake_github.files_at(name, config.branch)
+    assert (files["AGENTS.md"], files["CLAUDE.md"]) == ("# Agents\n", "@AGENTS.md\n")
+
+
+def test_conflict_check_of_agent_files_adds_no_request(fake_github, monkeypatch) -> None:
+    added: list[str] = []
+    original = RemoteWorkspace.try_apply
+
+    def try_apply(workspace: RemoteWorkspace, rule: Any) -> Any:
+        before = len(fake_github.calls)
+        again = original(workspace, rule)
+        added.extend(fake_github.calls[before:])
+        return again
+
+    monkeypatch.setattr(RemoteWorkspace, "try_apply", try_apply)
+    fake_github.add_repo("app", {"CLAUDE.md": "@AGENTS.md\n"})
+    config = Config(owners=["owner"], rules=list(AGENTS_BEFORE_SYNC))
+
+    report = process_repo(fake_github, config, repo_named(fake_github, "app"), fix=False)
+
+    assert report.outcome is Outcome.NEEDS_FIX
+    assert finding_ids(report) == ["sync"]
+    assert added == []
+    assert fake_github.calls == ["read CLAUDE.md@base"]
+
+
+def test_conflict_check_adds_no_request_and_keeps_findings_and_diffs(
+    fake_github, monkeypatch
+) -> None:
+    def manifest(member: str) -> str:
+        return f"repositories:\n  - name: {member}\n    origin: git@github.com:owner/{member}.git\n"
+
+    branch_requests: list[str] = []
+    original = fake_github.branch_sha
+
+    def branch_sha(repo: str, branch: str) -> str | None:
+        branch_requests.append(branch)
+        return original(repo, branch)
+
+    monkeypatch.setattr(fake_github, "branch_sha", branch_sha)
+    rules = [
+        BranchStrategy(id="branches"),
+        WorkspaceMembers(id="members", path="workspace.yaml"),
+        sync_rule("manifest", "workspace.yaml", manifest("new")),
+    ]
+    fake_github.add_repo("app", {"workspace.yaml": manifest("old")})
+    config = Config(owners=["owner"], rules=rules)
+
+    report = process_repo(fake_github, config, repo_named(fake_github, "app"), fix=False)
+
+    assert report.outcome is Outcome.NEEDS_FIX
+    assert finding_ids(report) == ["members", "manifest"]
+    assert len(report.diffs) == 1
+    assert "-  - name: old\n" in report.diffs[0]
+    assert "+  - name: new\n" in report.diffs[0]
+    assert branch_requests == ["main", "develop"]
+    assert fake_github.calls == ["read workspace.yaml@base", "exists owner/old"]

@@ -69,6 +69,31 @@ def test_required_lines_custom_comment_and_final_newline(make_workspace) -> None
     assert workspace.files["f"] == block + "\n"
 
 
+@pytest.mark.parametrize(
+    ("overrides", "before"),
+    [
+        ({"remove_lines": [" "]}, "a\n"),
+        ({}, "a\x0cb\n"),
+        ({}, "a\u2028b\n"),
+    ],
+)
+def test_required_lines_second_apply_finds_nothing(make_workspace, overrides, before) -> None:
+    workspace = make_workspace({".gitignore": before})
+    rule = required_lines(**overrides)
+    rule.apply(workspace)
+    fixed = workspace.files[".gitignore"]
+
+    assert rule.apply(workspace) == []
+    assert workspace.files[".gitignore"] == fixed
+    assert fixed.startswith(before)
+
+
+@pytest.mark.parametrize("comment", [" #", "# ", "#\n"])
+def test_required_lines_rejects_whitespace_around_comment(comment) -> None:
+    with pytest.raises(ValueError, match="'comment' must not have surrounding whitespace"):
+        required_lines(comment=comment)
+
+
 ENDINGS = pytest.mark.parametrize("ending", ["\n", "\r\n"])
 
 

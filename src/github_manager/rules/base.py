@@ -168,6 +168,8 @@ def line_ending(text: str) -> str:
 @dataclass(frozen=True, kw_only=True)
 class Rule(ABC):
     type_name: ClassVar[str]
+    # False: `apply` never writes a file, so the engine's conflict check leaves the rule out.
+    writes_files: ClassVar[bool] = True
 
     id: str
     exclude: list[str] = field(default_factory=list)

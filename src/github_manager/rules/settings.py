@@ -24,6 +24,7 @@ class BranchStrategy(Rule):
     """
 
     type_name: ClassVar[str] = "branch_strategy"
+    writes_files: ClassVar[bool] = False
 
     default_branch: str = "main"
     forbidden_branches: list[str] = field(default_factory=lambda: ["develop"])
@@ -86,6 +87,7 @@ class RepoSettings(Rule):
     """
 
     type_name: ClassVar[str] = "repo_settings"
+    writes_files: ClassVar[bool] = False
 
     settings: dict[str, bool] = field(default_factory=dict)
     security_and_analysis: dict[str, str] = field(default_factory=dict)
@@ -169,6 +171,7 @@ class RepoVisibility(Rule):
     """
 
     type_name: ClassVar[str] = "repo_visibility"
+    writes_files: ClassVar[bool] = False
 
     visibility: dict[str, str]
 

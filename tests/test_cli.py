@@ -439,3 +439,28 @@ def test_report_shows_the_conflicting_profiles_of_a_repository(
     assert run(fake_github, path, "check") != 0
     assert "conflicting profiles: bl, ws" in capsys.readouterr().out
     assert "| owner/a-ws | bl, ws | error conflicting profiles: bl, ws |" in summary.read_text()
+
+
+@pytest.mark.parametrize("command", ["check", "fix"])
+def test_conflicting_rules_exit_with_error_and_other_repositories_continue(
+    fake_github, tmp_path, capsys, command
+) -> None:
+    (tmp_path / "a").write_text("a\n")
+    (tmp_path / "b").write_text("b\n")
+    path = tmp_path / "c.toml"
+    path.write_text(
+        'owners = ["owner"]\n'
+        '[[rules]]\nid = "sync-a"\ntype = "file_sync"\npath = "x"\nsource = "a"\n'
+        '[[rules]]\nid = "sync-b"\ntype = "file_sync"\npath = "x"\nsource = "b"\n'
+        'exclude = ["good"]\n'
+    )
+    fake_github.add_repo("bad", {"x": "b\n"})
+    fake_github.add_repo("good", {})
+
+    assert run(fake_github, path, command, "--exit-zero") == EXIT_ERROR
+
+    out = capsys.readouterr().out
+    assert "✖ owner/bad  error  [common]  conflicting rules for x: sync-a, sync-b\n" in out
+    assert "owner/good" in out
+    assert fake_github.pulls["owner/bad"] == {}
+    assert len(fake_github.pulls["owner/good"]) == (command == "fix")
