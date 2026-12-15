@@ -1,9 +1,10 @@
 ---
 id: TASK-68
 title: Check the presence of required files without reading their content
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T21:30:12Z'
+updated_date: '2026-12-15T23:06:43Z'
 labels: []
 dependencies: []
 references:
@@ -65,19 +66,33 @@ Source: finding J-008 of the project review of 2026-12-12.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A listed file whose content cannot be read (binary or too large) is present: no finding, no error and no content request
-- [ ] #2 A file written by an earlier rule of the run is present
-- [ ] #3 A path that is missing from a listed tree gives one manual finding and no request for that path
-- [ ] #4 When the tree cannot be listed, the presence comes from a metadata request without content: a present file has no finding and a missing one has one manual finding
-- [ ] #5 When that metadata request fails, the repository is reported as error and the file is not reported as missing
-- [ ] #6 A directory or a submodule at the path does not count as a file, and a symbolic link does
-- [ ] #7 The required_files section of README.md describes the presence check
+- [x] #1 A listed file whose content cannot be read (binary or too large) is present: no finding, no error and no content request
+- [x] #2 A file written by an earlier rule of the run is present
+- [x] #3 A path that is missing from a listed tree gives one manual finding and no request for that path
+- [x] #4 When the tree cannot be listed, the presence comes from a metadata request without content: a present file has no finding and a missing one has one manual finding
+- [x] #5 When that metadata request fails, the repository is reported as error and the file is not reported as missing
+- [x] #6 A directory or a submodule at the path does not count as a file, and a symbolic link does
+- [x] #7 The required_files section of README.md describes the presence check
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 Every acceptance criterion is satisfied and covered by the named tests
-- [ ] #2 task dev:format && task verify exits 0
-- [ ] #3 README changes named in the plan are made and match the behaviour
-- [ ] #4 The final diff contains no unrelated changes, temporary files or secrets
+- [x] #1 Every acceptance criterion is satisfied and covered by the named tests
+- [x] #2 task dev:format && task verify exits 0
+- [x] #3 README changes named in the plan are made and match the behaviour
+- [x] #4 The final diff contains no unrelated changes, temporary files or secrets
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Easy GitHub started implementation on feature/TASK-68-check-the-presence-of-required-files-without-rea.
+
+Finalization 2026-12-16: targeted tests (tests/test_rules_files.py, tests/test_engine.py, tests/test_github.py) 446 passed; task verify exit 0 (includes ruff format --check, so dev:format would change nothing). Presence order in RemoteWorkspace.file_exists: pending writes, listed tree, then one cached GraphQL __typename lookup per path; only Blob counts.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+required_files now decides presence via a new Workspace.file_exists operation instead of reading content. RemoteWorkspace answers from pending writes, then the listed tree (blob entries, symlinks included, no submodules), and otherwise from one cached GraphQL object-type lookup per path (GitHub.file_exists; only Blob counts, a null repository or GraphQL error raises GitHubError so the repo is reported as error). MemoryWorkspace and FakeGitHub implement it; README's required_files section documents the behaviour. Verification: new tests in test_rules_files.py, test_engine.py and test_github.py; task verify exits 0 (1084 passed, 1 skipped, 99.54% coverage). Risk: the GraphQL POST is not retried after a server error; it is used only when the tree is unlistable.
+<!-- SECTION:FINAL_SUMMARY:END -->

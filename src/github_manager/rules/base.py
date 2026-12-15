@@ -23,6 +23,14 @@ class Workspace(Protocol):
 
     def paths(self, prefix: str) -> list[str] | None: ...
 
+    def file_exists(self, path: str) -> bool:
+        """Whether `path` is a file, without reading its content; pending writes count.
+
+        A file is a blob of the commit, a symbolic link included; a directory or a
+        submodule is not one. Raises when this cannot be found out.
+        """
+        ...
+
     def read_repo_file(self, repo: str, path: str) -> str | None:
         """A file on the default branch of another repository (OWNER/NAME), None when the
         file or the repository does not exist or is not readable."""

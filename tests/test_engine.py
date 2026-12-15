@@ -865,6 +865,85 @@ def test_required_files_present_is_compliant(fake_github) -> None:
     assert not [call for call in fake_github.calls if call.startswith(WRITE_CALLS)]
 
 
+def required_files_report(fake_github, *paths: str) -> RepoReport:
+    rule = RequiredFiles.from_options({"id": "rf", "paths": list(paths)}, Path())
+    config = Config(owners=["owner"], rules=[rule])
+    return process_repo(fake_github, config, repo_named(fake_github, "app"), fix=False)
+
+
+def content_and_lookup_calls(fake_github) -> list[str]:
+    return [call for call in fake_github.calls if call.startswith(("read", "file exists"))]
+
+
+def test_required_files_listed_file_is_present_without_any_request(fake_github) -> None:
+    fake_github.add_repo("app", {"broken": ""})  # reading `broken` raises
+
+    report = required_files_report(fake_github, "broken")
+    assert report.outcome is Outcome.COMPLIANT
+    assert report.findings == []
+    assert content_and_lookup_calls(fake_github) == []
+
+
+def test_required_files_listed_tree_decides_what_is_missing(fake_github) -> None:
+    fake_github.add_repo("app", {"docs/a.md": "x"})
+
+    report = required_files_report(fake_github, "missing.txt", "docs")
+    assert [finding.message for finding in report.manual_findings] == [
+        "missing.txt: missing",
+        "docs: missing",
+    ]
+    assert content_and_lookup_calls(fake_github) == []
+
+
+def test_required_files_unlistable_tree_uses_a_lookup_without_content(fake_github) -> None:
+    fake_github.add_repo("app", {"present.bin": "", "docs/a.md": "x"}, tree_listable=False)
+
+    report = required_files_report(fake_github, "present.bin", "missing.txt", "docs")
+    assert report.outcome is Outcome.NEEDS_FIX
+    assert [finding.message for finding in report.manual_findings] == [
+        "missing.txt: missing",
+        "docs: missing",
+    ]
+    assert content_and_lookup_calls(fake_github) == [
+        "file exists present.bin@base",
+        "file exists missing.txt@base",
+        "file exists docs@base",
+    ]
+
+
+def test_required_files_failed_lookup_is_an_error(fake_github) -> None:
+    fake_github.add_repo("app", {"broken": ""}, tree_listable=False)
+
+    report = required_files_report(fake_github, "broken")
+    assert report.outcome is Outcome.ERROR
+    assert report.detail == "boom"
+    assert report.findings == []
+    assert content_and_lookup_calls(fake_github) == ["file exists broken@base"]
+
+
+@pytest.mark.parametrize("tree_listable", [True, False])
+def test_remote_workspace_written_file_exists_without_a_request(fake_github, tree_listable) -> None:
+    name = fake_github.add_repo("app", {}, tree_listable=tree_listable)
+    workspace = RemoteWorkspace(fake_github, name, "base", "main")
+    workspace.write("new.txt", "x")
+
+    assert workspace.file_exists("new.txt")
+    assert content_and_lookup_calls(fake_github) == []
+
+
+def test_remote_workspace_looks_a_path_up_only_once(fake_github) -> None:
+    name = fake_github.add_repo("app", {"a": "x"}, tree_listable=False)
+    workspace = RemoteWorkspace(fake_github, name, "base", "main")
+
+    for _ in range(2):
+        assert workspace.file_exists("a")
+        assert not workspace.file_exists("b")
+    assert content_and_lookup_calls(fake_github) == [
+        "file exists a@base",
+        "file exists b@base",
+    ]
+
+
 AGENT_FILES_RULE = AgentFiles.from_options({"id": "af", "max_bytes": 20}, Path())
 
 

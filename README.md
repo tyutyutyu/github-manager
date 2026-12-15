@@ -321,6 +321,10 @@ owners missing from the table are not checked, and every key must be listed in `
 ### `required_files`
 
 **Checks:** every file in `paths` exists; only the existence is checked, not the content.
+The content is never read, so binary and large files are fine. A symbolic link counts as a
+file; a directory or a submodule does not. A file that an earlier rule of the run writes
+counts as present. When GitHub cannot list the file tree, each path is looked up on its own;
+if that lookup fails, the repository is reported as `error`, not the file as missing.
 
 **Options:**
 

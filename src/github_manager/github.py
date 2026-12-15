@@ -71,6 +71,13 @@ query($id: ID!) {
 """
 UNKNOWN_MERGE_STATE = "UNKNOWN"
 
+# The type alone: the contents endpoint would return small files and refuse very large ones.
+OBJECT_TYPE_QUERY = """
+query($owner: String!, $name: String!, $expression: String!) {
+  repository(owner: $owner, name: $name) { object(expression: $expression) { __typename } }
+}
+"""
+
 
 class GitHubError(Exception):
     def __init__(self, message: str, status: int | None = None) -> None:
@@ -338,6 +345,16 @@ class GitHub:
 
     def read_file(self, repo: str, path: str, ref: str) -> str | None:
         return self._read_contents(repo, path, f"?ref={_q(ref)}")
+
+    def file_exists(self, repo: str, path: str, ref: str) -> bool:
+        """Whether `path` is a blob at `ref` (a commit sha), without fetching its content."""
+        owner, name = repo.split("/", 1)
+        variables = {"owner": owner, "name": name, "expression": f"{ref}:{path}"}
+        repository = self.graphql(OBJECT_TYPE_QUERY, variables)["repository"]
+        if repository is None:
+            raise GitHubError(f"{repo}: the repository is not readable")
+        entry = repository["object"]
+        return entry is not None and entry["__typename"] == "Blob"
 
     def read_default_file(self, repo: str, path: str) -> str | None:
         """The file on the default branch of any repository, with the owner's read token

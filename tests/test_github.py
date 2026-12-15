@@ -308,6 +308,53 @@ def test_tree_paths(http: FakeHttp, client: GitHub) -> None:
         client.tree_paths("me/a", "s")
 
 
+def test_tree_paths_lists_symbolic_links_but_no_submodules(http: FakeHttp, client: GitHub) -> None:
+    tree = [
+        {"path": "link", "type": "blob", "mode": "120000"},
+        {"path": "module", "type": "commit", "mode": "160000"},
+    ]
+    http.queue({"truncated": False, "tree": tree})
+    assert client.tree_paths("me/a", "s") == {"link"}
+
+
+@pytest.mark.parametrize(
+    ("entry", "expected"),
+    [
+        ({"__typename": "Blob"}, True),  # a file or a symbolic link
+        ({"__typename": "Tree"}, False),  # a directory
+        ({"__typename": "Commit"}, False),  # a submodule
+        (None, False),
+    ],
+)
+def test_file_exists_asks_for_the_object_type_only(
+    http: FakeHttp, client: GitHub, entry, expected
+) -> None:
+    http.queue({"data": {"repository": {"object": entry}}})
+    assert client.file_exists("me/a", "docs/x y.bin", "abc") is expected
+
+    method, url, payload = http.requests[0]
+    assert (method, url) == ("POST", f"{API}/graphql")
+    assert isinstance(payload, dict)
+    assert payload["variables"] == {"owner": "me", "name": "a", "expression": "abc:docs/x y.bin"}
+    assert "__typename" in payload["query"]
+    assert "text" not in payload["query"]
+
+
+@pytest.mark.parametrize(
+    ("response", "message"),
+    [
+        ({"data": {"repository": None}}, "me/a: the repository is not readable"),
+        ({"data": None, "errors": [{"message": "timeout"}]}, "GraphQL: timeout"),
+    ],
+)
+def test_file_exists_raises_when_the_lookup_fails(
+    http: FakeHttp, client: GitHub, response, message
+) -> None:
+    http.queue(response)
+    with pytest.raises(GitHubError, match=message):
+        client.file_exists("me/a", "x", "abc")
+
+
 def test_compare(http: FakeHttp, client: GitHub) -> None:
     http.queue({"ahead_by": 1, "behind_by": 0, "files": [{"filename": ".gitignore"}]})
     assert client.compare("me/a", "b", "h") == (1, 0, {".gitignore"})

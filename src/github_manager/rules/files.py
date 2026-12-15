@@ -183,7 +183,7 @@ class RequiredFiles(Rule):
         return [
             Finding(self.id, f"{path}: missing", kind=FindingKind.MANUAL)
             for path in self.paths
-            if workspace.read(path) is None
+            if not workspace.file_exists(path)
         ]
 
 
