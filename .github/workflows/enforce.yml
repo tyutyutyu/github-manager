@@ -27,16 +27,35 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Validates the repository input and selects the owner jobs. No secret, no App token.
+  owners:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      owners: ${{ steps.select.outputs.owners }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - id: select
+        env:
+          REPO: ${{ inputs.repo }}
+        # Assign first: a command failing inside echo "$(...)" would not fail the step.
+        # Keep these uv options identical to the dev:smoke task in .tasks/development.yml.
+        run: |
+          owners="$(uv run --locked --no-dev github-manager owners --repo="$REPO")"
+          echo "owners=$owners" >> "$GITHUB_OUTPUT"
+
   enforce:
     name: enforce (${{ matrix.owner }})
+    needs: owners
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - owner: tyutyutyu
-          - owner: tyutyutyu-org
+        owner: ${{ fromJSON(needs.owners.outputs.owners) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,10 +94,6 @@ jobs:
           MODE: ${{ inputs.mode || 'fix' }}
           REPO: ${{ inputs.repo }}
         run: |
-          if [ -n "$REPO" ] && [ "${REPO%%/*}" != "$OWNER" ]; then
-            echo "Skipping: $REPO is not in $OWNER"
-            exit 0
-          fi
           # No --no-build: PyYAML has no wheel for this Python, so uv builds its sdist,
           # which --locked pins by the uv.lock hash. Keep these uv options identical to
           # the dev:smoke task in .tasks/development.yml.

@@ -3,9 +3,10 @@ id: TASK-66
 title: >-
   Validate the repository input of a manual enforce run and route it to its
   owner
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T21:30:07Z'
+updated_date: '2026-12-15T22:36:59Z'
 labels: []
 dependencies: []
 references:
@@ -73,19 +74,42 @@ A manual run with a repository input either evaluates exactly the job of the mat
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 With an empty repository input the selection is every configured owner in configuration order, and the scheduled run still covers all of them
-- [ ] #2 With OWNER/NAME in any letter case the selection is exactly the one matching owner, spelled as in the configuration
-- [ ] #3 A bare name, an empty owner or name, and more than one slash fail with exit code 2 and a message that names the value and the expected OWNER/NAME form
-- [ ] #4 An owner that is not configured fails with exit code 2 and a message that names it
-- [ ] #5 The selection works without a GitHub token and makes no API call
-- [ ] #6 enforce.yml takes its matrix from the validated selection, has no skip branch that succeeds, and issues App tokens only in the jobs of the selected owners
-- [ ] #7 README.md describes the command, the validation and the updated steps for adding an owner
+- [x] #1 With an empty repository input the selection is every configured owner in configuration order, and the scheduled run still covers all of them
+- [x] #2 With OWNER/NAME in any letter case the selection is exactly the one matching owner, spelled as in the configuration
+- [x] #3 A bare name, an empty owner or name, and more than one slash fail with exit code 2 and a message that names the value and the expected OWNER/NAME form
+- [x] #4 An owner that is not configured fails with exit code 2 and a message that names it
+- [x] #5 The selection works without a GitHub token and makes no API call
+- [x] #6 enforce.yml takes its matrix from the validated selection, has no skip branch that succeeds, and issues App tokens only in the jobs of the selected owners
+- [x] #7 README.md describes the command, the validation and the updated steps for adding an owner
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 Every acceptance criterion is satisfied and covered by the named tests
-- [ ] #2 task dev:format && task verify exits 0
-- [ ] #3 README changes named in the plan are made and match the behaviour
-- [ ] #4 The final diff contains no unrelated changes, temporary files or secrets
+- [x] #1 Every acceptance criterion is satisfied and covered by the named tests
+- [x] #2 task dev:format && task verify exits 0
+- [x] #3 README changes named in the plan are made and match the behaviour
+- [x] #4 The final diff contains no unrelated changes, temporary files or secrets
 <!-- DOD:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Add failing routing tests for a new 'owners' subcommand in tests/test_cli.py.
+2. Implement 'owners [--repo OWNER/NAME]' in cli.py, run before the API is created.
+3. Add the preparation job to enforce.yml, build the matrix with fromJSON, drop the skip block.
+4. Update README.md (Usage, Scheduled run, Adding an owner).
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Easy GitHub started implementation on feature/TASK-66-validate-the-repository-input-of-a-manual-enforc.
+
+Finalization check: tests/test_cli.py 48 passed; 'owners --repo TYUTYUTYU/github-manager' without GH_TOKEN prints ["tyutyutyu"]; 'owners --repo app' exits 2. Workflow gate (task dev:format && task verify) exited 0 with 1056 passed, 1 skipped. Post-merge manual dispatch runs (bare name, mixed-case owner) are not automatable, the user checks them after the workflow.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Added the 'github-manager owners [-r/--repo OWNER/NAME]' CLI subcommand, which prints the selected owners as one JSON array line from the configuration, before any API client is created (no token needed). Empty input selects every configured owner in order; OWNER/NAME selects the one matching owner case-insensitively, spelled as configured; malformed values and unconfigured owners exit 2 with a message naming the value. enforce.yml gets a token-free 'owners' preparation job whose output feeds the enforce matrix via fromJSON; the succeeding skip block and the duplicated owner list are removed. README Usage, Scheduled run and Adding an owner are updated. Verification: task dev:format && task verify exit 0 (1056 passed, 1 skipped), targeted CLI tests and token-free smoke runs pass. Risk/follow-up: the matrix and job dependency are only exercised by the post-merge manual dispatch runs, which the user performs.
+<!-- SECTION:FINAL_SUMMARY:END -->
