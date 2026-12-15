@@ -226,6 +226,20 @@ requires (the plain check or a trusted caller's) stays required. The finding is 
 decides again. If the tree of a repository can never be listed, remove a check that is no
 longer needed from the ruleset by hand.
 
+The `branches` and `branches-ignore` filters are evaluated with GitHub's
+[filter pattern syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#filter-pattern-cheat-sheet),
+against the whole branch name and case-sensitively:
+
+- `*` matches zero or more characters except `/`, `**` zero or more of any character;
+- `?` matches zero or one, `+` one or more of the preceding character or bracket;
+- `[...]` matches one letter or digit from a list or from `a-z`, `A-Z`, `0-9` ranges;
+- `\` takes the next character literally, and a leading `!` negates: patterns are applied in
+  order, so a later match wins.
+
+A pattern outside this syntax (e.g. an unclosed or empty bracket, another character in a
+bracket, a trailing `\`, or `?`/`+` at the start or after `*`) is uncertain: the file does not
+count, and the finding names the filter key and the pattern.
+
 A job skipped by `if:` is not detected; GitHub counts a skipped job as passing.
 
 **Trusted reusable workflow callers.** A job named `required_workflow_check` that calls a

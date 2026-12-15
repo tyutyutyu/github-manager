@@ -1,6 +1,7 @@
 """Workflow rules and the workflow YAML analysis they share."""
 
 import json
+import re
 from collections import Counter
 from dataclasses import dataclass
 from enum import IntEnum
@@ -27,6 +28,13 @@ UBUNTU_PATTERN = "ubuntu-*"
 YAML_STR = "tag:yaml.org,2002:str"
 UNSAFE_REWRITE = "cannot rewrite safely"
 PULL_REQUEST = "pull_request"
+# One element of a GitHub filter pattern: a wildcard, or one character (literal, escaped or from a
+# bracket list of letters, digits and their ranges) with an optional quantifier. What it does not
+# match is outside the documented syntax.
+FILTER_TOKEN = re.compile(
+    r"(?P<wildcard>\*\*?)"
+    r"|(?P<atom>\\.|\[(?:[a-z]-[a-z]|[A-Z]-[A-Z]|[0-9]-[0-9]|[a-zA-Z0-9])+\]|[^\\\[?+*])(?P<quantifier>[?+])?"
+)
 # The most nodes (aliases expanded) of a value shown in a message, and what replaces a larger one
 # or one that cannot be rendered.
 MAX_SHOWN_NODES = 50
@@ -46,6 +54,14 @@ class _Replacement:
     end: int
     text: str
     labels: list[str]
+
+
+class _FilterToken(NamedTuple):
+    """One element of a filter pattern: the character it matches and how often."""
+
+    unit: re.Pattern[str]
+    optional: bool
+    repeats: bool
 
 
 class _Target(NamedTuple):
@@ -603,17 +619,9 @@ def _filter_problem(filters: yaml.Node | None, branch: str) -> _Problem | None:
                 f"pull_request types {sorted(types)} do not cover "
                 f"{', '.join(sorted(PULL_REQUEST_TYPES))}",
             )
-    for key, ignore in (("branches", False), ("branches-ignore", True)):
-        if key not in fields:
-            continue
-        patterns = _strings(fields[key])
-        if patterns is None:
-            return _Problem(_Stage.BRANCH_FILTER, f"pull_request {key} cannot be read")
-        if _branch_listed(branch, patterns) is ignore:
-            return _Problem(
-                _Stage.BRANCH_FILTER,
-                f"pull_request {key} does not run on the default branch {branch}",
-            )
+    branch_problem = _branch_filter_problem(fields, branch)
+    if branch_problem is not None:
+        return branch_problem
     for key in ("paths", "paths-ignore"):
         if key in fields:
             return _Problem(
@@ -624,14 +632,92 @@ def _filter_problem(filters: yaml.Node | None, branch: str) -> _Problem | None:
     return None
 
 
-def _branch_listed(branch: str, patterns: list[str]) -> bool:
-    """True when `branch` matches the filter; a later `!pattern` removes an earlier match."""
+def _branch_filter_problem(fields: dict[str, yaml.Node], branch: str) -> _Problem | None:
+    for key, ignore in (("branches", False), ("branches-ignore", True)):
+        if key not in fields:
+            continue
+        patterns = _strings(fields[key])
+        if patterns is None:
+            return _Problem(_Stage.BRANCH_FILTER, f"pull_request {key} cannot be read")
+        listed, uncertain = _branch_listed(branch, patterns)
+        if uncertain is not None:
+            return _Problem(
+                _Stage.BRANCH_FILTER,
+                f"pull_request {key} pattern {json.dumps(uncertain)} cannot be evaluated",
+            )
+        if listed is ignore:
+            return _Problem(
+                _Stage.BRANCH_FILTER,
+                f"pull_request {key} does not run on the default branch {branch}",
+            )
+    return None
+
+
+def _branch_listed(branch: str, patterns: list[str]) -> tuple[bool, str | None]:
+    """Whether `branch` matches the filter, and the first pattern that cannot be evaluated.
+
+    A later `!pattern` removes an earlier match. With such a pattern the first value means nothing.
+    """
     listed = False
     for pattern in patterns:
-        negated = pattern.startswith("!")
-        if fnmatchcase(branch, pattern.removeprefix("!")):
-            listed = not negated
-    return listed
+        matched = _pattern_matches(branch, pattern.removeprefix("!"))
+        if matched is None:
+            return False, pattern
+        if matched:
+            listed = not pattern.startswith("!")
+    return listed, None
+
+
+def _pattern_matches(branch: str, pattern: str) -> bool | None:
+    """Whether the GitHub filter `pattern` covers the whole `branch`; None when it is uncertain."""
+    tokens = _filter_tokens(pattern)
+    if tokens is None:
+        return None
+    # Every branch position the tokens so far can end at. Unlike one regular expression for the
+    # whole pattern, this cannot backtrack, so a pattern from a repository cannot stall the run.
+    ends = frozenset({0})
+    for token in tokens:
+        ends = _advance(ends, branch, token)
+    return len(branch) in ends
+
+
+def _filter_tokens(pattern: str) -> list[_FilterToken] | None:
+    """The elements of a GitHub filter pattern; None when it is outside the documented syntax."""
+    tokens = []
+    position = 0
+    while position < len(pattern):
+        found = FILTER_TOKEN.match(pattern, position)
+        if found is None:
+            return None
+        position = found.end()
+        wildcard, atom, quantifier = found.group("wildcard", "atom", "quantifier")
+        if wildcard:
+            unit = "." if wildcard == "**" else "[^/]"
+        else:
+            # A bracket list is already a valid expression; anything else is one literal.
+            unit = atom if len(atom) > 1 and atom.startswith("[") else re.escape(atom[-1])
+        try:
+            compiled = re.compile(unit)
+        except re.error:  # a reversed range such as [z-a]
+            return None
+        tokens.append(
+            _FilterToken(
+                compiled,
+                optional=bool(wildcard) or quantifier == "?",
+                repeats=bool(wildcard) or quantifier == "+",
+            )
+        )
+    return tokens
+
+
+def _advance(starts: frozenset[int], branch: str, token: _FilterToken) -> frozenset[int]:
+    """The branch positions where `token` can end when it begins at one of `starts`."""
+    consumed: set[int] = set()
+    for start, character in enumerate(branch):
+        reachable = start in starts or (token.repeats and start in consumed)
+        if reachable and token.unit.fullmatch(character):
+            consumed.add(start + 1)
+    return frozenset(consumed | starts if token.optional else consumed)
 
 
 def _strings(node: yaml.Node | None) -> list[str] | None:

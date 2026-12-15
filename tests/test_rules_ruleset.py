@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -415,6 +416,122 @@ def test_verify_check_branch_filter_follows_the_default_branch(make_workspace) -
     text = workflow(on="on:\n  pull_request:\n    branches: [trunk]")
     assert verify_problem(make_workspace, text, default_branch="trunk") is None
     assert verify_problem(make_workspace, text) is not None
+
+
+def branch_filter(key: str, *patterns: str, job: str = "  verify:\n    runs-on: x") -> str:
+    # A JSON list is a YAML flow sequence that needs no further quoting.
+    return workflow(on=f"on:\n  pull_request:\n    {key}: {json.dumps(patterns)}", job=job)
+
+
+@pytest.mark.parametrize(
+    ("patterns", "branch", "runs"),
+    [
+        (["release/*"], "release/team/main", False),
+        (["release/**"], "release/team/main", True),
+        (["release/*"], "release/main", True),
+        (["*"], "release/main", False),
+        (["**"], "release/main", True),
+        (["mai?"], "main", False),
+        (["mainx?"], "main", True),
+        (["mainx?"], "mainx", True),
+        (["mainx?"], "mainxx", False),
+        (["v[0-9]+"], "v12", True),
+        (["v[0-9]+"], "v", False),
+        (["ma+in"], "maaain", True),
+        (["[mt]ain"], "main", True),
+        (["[mt]ain"], "rain", False),
+        (["[a-zA-Z0-9]ain"], "Main", True),
+        (["v[1-2].[0-9]+"], "v2.10", True),
+        (["v[1-2].x"], "v3.x", False),
+        (["ma[i]?n"], "man", True),
+        ([r"release\+1"], "release+1", True),
+        ([r"release\+1"], "release1", False),
+        ([r"a\*"], "a*", True),
+        ([r"a\*"], "ab", False),
+        ([r"a\*+"], "a**", True),
+        (["v1.0"], "v1x0", False),
+        (["(a|b){2}^$"], "(a|b){2}^$", True),
+        (["a]"], "a]", True),
+        (["!main"], "main", False),
+        (["ma!n"], "ma!n", True),
+        (["Main"], "main", False),
+        (["mai"], "main", False),
+        (["ain"], "main", False),
+        (["**", "!main"], "main", False),
+        (["**", "!ma?in"], "main", False),
+        (["**", "!main", "ma*"], "main", True),
+        (["**", "!release/*"], "release/team/main", True),
+        (["**", "!release/**"], "release/team/main", False),
+        # Overlapping repetitions: a backtracking matcher never finishes these.
+        (["a?" * 40], "a" * 40, True),
+        (["a?" * 40 + "b"], "a" * 40, False),
+        (["a+" * 30 + "b"], "a" * 40, False),
+        (["*" * 400 + "x"], "main", False),
+    ],
+)
+def test_verify_check_branches_use_github_patterns(make_workspace, patterns, branch, runs) -> None:
+    text = branch_filter("branches", *patterns)
+    assert (verify_problem(make_workspace, text, default_branch=branch) is None) is runs
+
+
+@pytest.mark.parametrize(("pattern", "runs"), [("release/*", True), ("release/**", False)])
+def test_verify_check_branches_ignore_uses_github_patterns(make_workspace, pattern, runs) -> None:
+    text = branch_filter("branches-ignore", pattern)
+    problem = verify_problem(make_workspace, text, default_branch="release/team/main")
+    assert (problem is None) is runs
+
+
+@pytest.mark.parametrize("key", ["branches", "branches-ignore"])
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        "[main",
+        "main[",
+        "[]",
+        "ma[]in",
+        "[-a]",
+        "[a-]",
+        "[._]",
+        "[!a]",
+        "[z-a]",
+        "[a-Z]",
+        "main\\",
+        "?main",
+        "+main",
+        "!?main",
+        "*?",
+        "**+",
+        "ma??",
+        "ma+?",
+    ],
+)
+def test_verify_check_uncertain_branch_pattern_is_named(make_workspace, key, pattern) -> None:
+    text = branch_filter(key, "**", pattern, "main")
+    assert verify_problem(make_workspace, text) == (
+        f"{VERIFY_PATH}: pull_request {key} pattern {json.dumps(pattern)} cannot be evaluated"
+    )
+    findings = verify_rule().apply(make_workspace({VERIFY_PATH: text}, rulesets=[]))
+    assert any(
+        finding.kind is FindingKind.MANUAL and json.dumps(pattern) in finding.message
+        for finding in findings
+    )
+
+
+@pytest.mark.parametrize(
+    ("key", "pattern", "checks"),
+    [
+        ("branches", "release/*", []),
+        ("branches", "release/**", ["verify / verify"]),
+        ("branches", "release/**[", []),
+        ("branches-ignore", "release/*", ["verify / verify"]),
+        ("branches-ignore", "release/**", []),
+        ("branches-ignore", "[", []),
+    ],
+)
+def test_caller_branch_filter_uses_github_patterns(make_workspace, key, pattern, checks) -> None:
+    files = {VERIFY_PATH: branch_filter(key, pattern, job=CALLER_JOB)}
+    workspace = make_workspace(files, default_branch="release/team/main", rulesets=[])
+    assert applied_checks(caller_rule(), workspace) == checks
 
 
 def test_verify_check_without_workflows_is_missing(make_workspace) -> None:
