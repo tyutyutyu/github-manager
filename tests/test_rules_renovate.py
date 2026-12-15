@@ -121,11 +121,19 @@ def test_renovate_reports_manual_configs(make_workspace, files, message) -> None
         f"{{'extends': ['{PRESET}']}}",
         f"{{\n  extends: [\n    'config:base',\n    '{PRESET}',\n  ],\n}}\n",
         f"{{extends: [/* a */ 'config:base', // b\n '{PRESET}']}}",
+        f"{{packageRules: [{{extends: ['x']}}], extends: ['{PRESET}']}}",
+        f"{{extends: ['{PRESET}'], packageRules: [{{extends: ['x']}}]}}",
+        f"{{a: {{extends: ['x']}}, extends: ['{PRESET}'], b: {{extends: ['y']}}}}",
+        f"{{description: '}} ] {{ [', extends: ['{PRESET}']}}",
+        f"{{/* {{ [ */ extends: [']', /* ] */ '{PRESET}'], // }}\n}}",
+        f"{{extends: [['x'], '{PRESET}']}}",
     ],
 )
 def test_renovate_accepts_json5_that_extends_the_preset(make_workspace, text) -> None:
-    workspace = make_workspace({"renovate.json5": text})
+    files = {"renovate.json5": text}
+    workspace = make_workspace(files)
     assert renovate().apply(workspace) == []
+    assert workspace.files == files
 
 
 @pytest.mark.parametrize(
@@ -138,6 +146,13 @@ def test_renovate_accepts_json5_that_extends_the_preset(make_workspace, text) ->
         "{ description: 'x' }",
         "{ extends: [] }",
         f"{{ extends: ['config:base'] }} // {PRESET}",
+        f"{{packageRules: [{{extends: ['{PRESET}']}}], extends: ['other']}}",
+        f"{{extends: ['other'], packageRules: [{{extends: ['{PRESET}']}}]}}",
+        f"{{packageRules: [{{extends: ['{PRESET}']}}]}}",
+        f"{{lockFileMaintenance: {{extends: ['{PRESET}']}}}}",
+        f"{{description: '}}', a: {{b: ']', extends: ['{PRESET}']}}}}",
+        f"{{a: {{ /* }} */ extends: ['{PRESET}'] // }}\n}}}}",
+        f"{{extends: [['{PRESET}'], {{a: '{PRESET}'}}]}}",
     ],
 )
 def test_renovate_reports_json5_that_does_not_extend_the_preset(make_workspace, text) -> None:

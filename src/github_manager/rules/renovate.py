@@ -95,34 +95,54 @@ class RenovatePreset(Rule):
 _JSON5_TOKEN = re.compile(
     r"""(?P<string>"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')"""
     r"|(?P<comment>//[^\n]*|/\*.*?\*/)"
-    r"|(?P<punct>[\[\]:])"
+    r"|(?P<punct>[{}\[\]:])"
     r"|(?P<name>[A-Za-z_$][\w$]*)",
     re.DOTALL,
 )
 _EXTENDS_KEYS = frozenset({"extends", '"extends"', "'extends'"})
+_OPENERS = frozenset("{[")
+_CLOSERS = frozenset("}]")
+_ROOT_DEPTH = 1
 
 
 def _json5_extends(text: str) -> list[str] | None:
-    """Return the string items of the first `extends` array in a JSON5 text, or None.
+    """Return the string items of the root object's `extends` array in a JSON5 text, or None.
 
-    A regex tokenizer that tells strings from comments, not a JSON5 parser: it takes the
-    first `extends` array even when it sits in a nested object (e.g. a `packageRules`
-    item), and an item is its raw text between the quotes (escapes are not decoded).
+    A regex tokenizer that tells strings from comments, not a JSON5 parser: it counts
+    brackets to skip an `extends` in a nested object (e.g. a `packageRules` item), and an
+    item is its raw text between the quotes (escapes are not decoded).
     """
     tokens = [m for m in _JSON5_TOKEN.finditer(text) if m.lastgroup != "comment"]
-    for index, token in enumerate(tokens[:-2]):
-        if token.group() not in _EXTENDS_KEYS:
-            continue
-        if [t.group() for t in tokens[index + 1 : index + 3]] != [":", "["]:
-            continue
-        items: list[str] = []
-        for item in tokens[index + 3 :]:
-            if item.group() == "]":
-                break
-            if item.lastgroup == "string":
-                items.append(item.group()[1:-1])
-        return items
+    depth = 0
+    for index, token in enumerate(tokens):
+        value = token.group()
+        if value in _OPENERS:
+            depth += 1
+        elif value in _CLOSERS:
+            depth -= 1
+        elif (
+            depth == _ROOT_DEPTH
+            and value in _EXTENDS_KEYS
+            and [t.group() for t in tokens[index + 1 : index + 3]] == [":", "["]
+        ):
+            return _direct_strings(tokens[index + 3 :])
     return None
+
+
+def _direct_strings(tokens: list[re.Match[str]]) -> list[str]:
+    """Return the strings directly in the array whose opening `[` precedes `tokens`."""
+    items: list[str] = []
+    depth = 0
+    for token in tokens:
+        if token.group() in _OPENERS:
+            depth += 1
+        elif token.group() in _CLOSERS:
+            if depth == 0:
+                break
+            depth -= 1
+        elif depth == 0 and token.lastgroup == "string":
+            items.append(token.group()[1:-1])
+    return items
 
 
 def _rewrite_extends(text: str, config: dict[str, Any]) -> str:

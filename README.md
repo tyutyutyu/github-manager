@@ -142,8 +142,10 @@ is left unchanged.
 **Fix:** rewrites only the `extends` array (drops `remove_extends`), keeping the file's
 line endings (LF or CRLF), or creates `renovate.json`.
 
-A `.json5` config is not rewritten: it passes when its `extends` array has `preset` as a
-whole string item (comments, other values and longer preset names do not count).
+A `.json5` config is not rewritten: it passes when the `extends` array of its root object
+has `preset` as a whole string item. Only the root `extends` counts, not a nested one (e.g.
+in a `packageRules` item); comments, other values and longer preset names do not count
+either.
 
 **Reported as manual:** several Renovate configs in one repo, invalid JSON, a `.json5`
 config that does not extend `preset`.
