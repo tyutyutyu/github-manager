@@ -31,6 +31,7 @@ class GitHubApi(Protocol):
     def compare(self, repo: str, base: str, head: str) -> tuple[int, int, set[str]]: ...
     def tree_paths(self, repo: str, sha: str) -> set[str] | None: ...
     def read_file(self, repo: str, path: str, ref: str) -> str | None: ...
+    def file_exists(self, repo: str, path: str, ref: str) -> bool: ...
     def read_default_file(self, repo: str, path: str) -> str | None: ...
     def repo_exists(self, repo: str) -> bool: ...
     def reset_branch(self, repo: str, branch: str, sha: str, *, exists: bool) -> None: ...
@@ -157,6 +158,7 @@ class RemoteWorkspace:
         self.default_branch = default_branch
         self._paths = api.tree_paths(repo, sha)
         self._original: dict[str, str | None] = {}
+        self._looked_up: dict[str, bool] = {}  # `file_exists` answers the tree could not give
         self._written: dict[str, str] = {}
         self._rule_paths: set[str] = set()  # written by the rule being applied
         self._settings: dict[str, Any] | None = None
@@ -182,6 +184,15 @@ class RemoteWorkspace:
 
     def read(self, path: str) -> str | None:
         return self._written[path] if path in self._written else self.original(path)
+
+    def file_exists(self, path: str) -> bool:
+        if path in self._written:
+            return True
+        if self._paths is not None:
+            return path in self._paths
+        if path not in self._looked_up:
+            self._looked_up[path] = self._api.file_exists(self._repo, path, self._sha)
+        return self._looked_up[path]
 
     def read_repo_file(self, repo: str, path: str) -> str | None:
         return self._repo_files.read(self._api, repo, path)

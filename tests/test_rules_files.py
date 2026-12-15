@@ -345,6 +345,20 @@ def test_required_files_sees_pending_writes_of_earlier_rules(make_workspace) -> 
     assert required_files().apply(workspace) == []
 
 
+def test_required_files_never_reads_content(make_workspace, monkeypatch) -> None:
+    def unreadable(path: str) -> str | None:
+        raise AssertionError(f"content of {path} was read")
+
+    workspace = make_workspace({"present.bin": "x"})
+    workspace.write("pending.txt", "y")
+    monkeypatch.setattr(workspace, "read", unreadable)
+    monkeypatch.setattr(workspace, "original", unreadable)
+
+    assert required_files("present.bin", "pending.txt", "missing.txt").apply(workspace) == [
+        Finding("rf", "missing.txt: missing", kind=FindingKind.MANUAL)
+    ]
+
+
 @pytest.mark.parametrize(
     ("options", "message"),
     [

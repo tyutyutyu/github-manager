@@ -143,6 +143,12 @@ class FakeGitHub:
             raise GitHubError("boom", 500)
         return self.repos[repo].commits[ref][1].get(path)
 
+    def file_exists(self, repo: str, path: str, ref: str) -> bool:
+        self.calls.append(f"file exists {path}@{ref}")
+        if path == "broken":
+            raise GitHubError("boom", 500)
+        return path in self.repos[repo].commits[ref][1]
+
     def read_default_file(self, repo: str, path: str) -> str | None:
         self.calls.append(f"read {repo}:{path}")
         state = self.repos.get(repo)
@@ -312,6 +318,9 @@ class MemoryWorkspace:
 
     def read(self, path: str) -> str | None:
         return self.files.get(path)
+
+    def file_exists(self, path: str) -> bool:
+        return path in self.files
 
     def read_repo_file(self, repo: str, path: str) -> str | None:
         return self.other_repos.get(repo, {}).get(path)
