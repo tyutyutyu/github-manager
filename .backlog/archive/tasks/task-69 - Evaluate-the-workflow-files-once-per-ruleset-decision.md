@@ -1,9 +1,10 @@
 ---
 id: TASK-69
 title: Evaluate the workflow files once per ruleset decision
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T21:30:15Z'
+updated_date: '2026-12-16T00:49:04Z'
 labels: []
 dependencies:
   - TASK-63
@@ -70,16 +71,45 @@ The workflow decision of a `repo_ruleset` rule is computed once per repository e
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The share of repeated workflow parsing in a real read-only run is measured and recorded before any code change
+- [x] #1 The share of repeated workflow parsing in a real read-only run is measured and recorded before any code change
 - [ ] #2 With trusted callers only, each workflow file is parsed once for the ruleset and auto-merge decisions of one evaluation, for 1, 10 and 100 files
 - [ ] #3 With a plain verify job and no trusted caller, each workflow file is parsed at most twice: once for the caller scan and once for the plain check
-- [ ] #4 Findings, ruleset payloads and auto-merge results are unchanged: the existing tests pass without modification
+- [x] #4 Findings, ruleset payloads and auto-merge results are unchanged: the existing tests pass without modification
 - [ ] #5 The decision of one repository is never used for another repository or another run, shown by a test with two repositories and one shared rule instance
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
 - [ ] #1 Every acceptance criterion is satisfied and covered by the named tests
-- [ ] #2 task dev:format && task verify exits 0
-- [ ] #3 The final diff contains no unrelated changes, temporary files or secrets
+- [x] #2 task dev:format && task verify exits 0
+- [x] #3 The final diff contains no unrelated changes, temporary files or secrets
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Easy GitHub started implementation on feature/TASK-69-evaluate-the-workflow-files-once-per-ruleset-dec.
+
+Measurement (plan step 1, 2026-12-16, before any code change): read-only `check` of 49 repositories through the CLI, with a temporary timer around `_compose` in a wrapper script outside the repository (not committed, removed).
+- Run time: 241.42 s wall, 9.16 s process CPU.
+- `_compose`: 547 calls, 2.90 s CPU in total; 342 calls, 1.86 s inside `RepoRuleset.apply`.
+- Repeated parses inside `RepoRuleset.apply`: 117 calls, 0.62 s CPU = 0.26% of the run time (6.8% of process CPU).
+- `check` does not decide auto-merge. Upper bound for `fix`, assuming one more full decision in every repository: 2.49 s = 1.03% of the run time.
+Result: below the 5% threshold, so no code was changed. The plan proposes to archive the task.
+
+Owner decision (2026-12-16): archive the task. The repeated parses are below the 5% threshold, so acceptance criteria #2-#5 are not implemented.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Closed by the task's own stop condition (plan step 1); no code was changed.
+
+Measurement (2026-12-16, read-only `check` of 49 repositories): repeated workflow parses inside `RepoRuleset.apply` took 0.62 s CPU of 241.42 s run time (0.26%); upper bound for `fix` with one more full decision per repository: 1.03%. Both are below the 5% threshold.
+
+Owner decision (2026-12-16): do not add the cached decision state; archive the task. Acceptance criteria #2, #3 and #5 and DoD #1 are intentionally not implemented. AC #4 holds because no source or test changed.
+
+Verification: `task dev:format && task verify` exits 0.
+
+Follow-up: none. Revisit only if a later measurement exceeds 5%.
+<!-- SECTION:FINAL_SUMMARY:END -->
