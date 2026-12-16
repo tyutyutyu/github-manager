@@ -19,10 +19,18 @@
       "automerge": true
     },
     {
-      "description": "Leave the pyproject requires-python constraint alone: it is a project requirement, not a dependency to pin (the interpreter version comes from .python-version)",
+      "description": "Look requires-python up in the same source as .python-version, so both get the same release at the same time, and do not pin its range: change it only when the new version is outside it",
       "matchManagers": ["pep621"],
       "matchDepTypes": ["requires-python"],
-      "enabled": false
+      "overrideDatasource": "docker",
+      "versioning": "pep440",
+      "rangeStrategy": "replace"
+    },
+    {
+      "description": "Update .python-version and requires-python in one pull request",
+      "matchManagers": ["pyenv", "pep621"],
+      "matchPackageNames": ["python"],
+      "groupName": "python version"
     },
     {
       "description": "Do not automerge Python minor version updates",

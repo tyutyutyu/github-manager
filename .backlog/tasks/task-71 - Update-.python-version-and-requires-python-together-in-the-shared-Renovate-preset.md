@@ -3,9 +3,10 @@ id: TASK-71
 title: >-
   Update .python-version and requires-python together in the shared Renovate
   preset
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-16T18:53:47Z'
+updated_date: '2026-12-16T19:27:23Z'
 labels: []
 dependencies: []
 references:
@@ -66,10 +67,35 @@ The shared preset updates `.python-version` and, only when the new version is ou
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 In a lookup run, .python-version and an exact requires-python (==X.Y.Z) get the same new version on the same branch
-- [ ] #2 In a lookup run, a patch release leaves requires-python ">=3.15,<3.16" unchanged and updates .python-version
-- [ ] #3 In a lookup run, a new minor version moves requires-python ">=3.14,<3.15" to ">=3.15,<3.16" on the same branch as .python-version
-- [ ] #4 In a lookup run, an open range such as ">=3.14" is neither pinned nor changed
-- [ ] #5 Python minor version updates still have automerge disabled
-- [ ] #6 renovate-config-validator --strict accepts renovate/default.json
+- [x] #1 In a lookup run, .python-version and an exact requires-python (==X.Y.Z) get the same new version on the same branch
+- [x] #2 In a lookup run, a patch release leaves requires-python ">=3.15,<3.16" unchanged and updates .python-version
+- [x] #3 In a lookup run, a new minor version moves requires-python ">=3.14,<3.15" to ">=3.15,<3.16" on the same branch as .python-version
+- [x] #4 In a lookup run, an open range such as ">=3.14" is neither pinned nor changed
+- [x] #5 Python minor version updates still have automerge disabled
+- [x] #6 renovate-config-validator --strict accepts renovate/default.json
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Easy GitHub started implementation on feature/TASK-71-update-python-version-and-requires-python-togeth.
+
+Finalization verification (2026-12-16, Renovate from npx):
+- `renovate-config-validator --strict renovate/default.json`: "Config validated successfully", exit 0.
+- Lookup run (`--platform=local --dry-run=lookup`, preset via RENOVATE_CONFIG_FILE) in a temporary Git repository with the four table cases: exact `==3.15.2` -> `==3.15.3`, `>=3.14,<3.15` -> `>=3.15,<3.16` (minor), `>=3.15,<3.16` and `>=3.14` -> no updates (no pin); every `.python-version` -> 3.15.3. All updates on branch `renovate/python-version`, all with releaseTimestamp 2026-12-11T11:08:16.507Z; 8 docker lookups, so requires-python uses the docker datasource.
+- The only WARN was "Unknown error fetching default owner preset", expected on the local platform.
+- `task dev:format && task verify`: exit 0 (1099 passed, 1 skipped, 99.55% coverage).
+- Known minor risk: pep440 also accepts the floating X.Y Docker tag for requires-python; at the first release of a new minor version a brief timestamp gap between X.Y and X.Y.0 could split the update for one run. Not automerged and self-correcting; possible follow-up: allowedVersions restricted to X.Y.Z.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Replaced the rule that disabled `requires-python` in `renovate/default.json` with one that looks it up in the docker datasource (the same source as `.python-version`), with pep440 versioning and rangeStrategy `replace`, and added a `python version` group for the pyenv and pep621 `python` dependencies. The existing rule that disables automerge for Python minor updates is unchanged, so new minor versions still need a manual merge.
+
+Why: `.python-version` updates failed `verify` where `requires-python` was exact or capped, because the two came from different sources and requires-python was disabled.
+
+Verification: strict config validation passed; a local lookup run reproduced all four table cases on `renovate/python-version` with identical release timestamps; `task dev:format && task verify` exited 0.
+
+Risks/follow-ups: the preset applies to every managed repository once on `main`; check the first real Renovate PR for changed `.python-version`, `pyproject.toml` and `uv.lock`. Minor: the X.Y floating tag could briefly be chosen for requires-python at a new minor release (optional `allowedVersions` follow-up).
+<!-- SECTION:FINAL_SUMMARY:END -->
