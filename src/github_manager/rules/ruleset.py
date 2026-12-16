@@ -5,7 +5,14 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, ClassVar, Self
 
-from github_manager.rules.base import Finding, FindingKind, Options, Rule, Workspace
+from github_manager.rules.base import (
+    Finding,
+    FindingKind,
+    Options,
+    RequiredCheckChanges,
+    Rule,
+    Workspace,
+)
 from github_manager.rules.workflows import (
     WORKFLOWS_DIR,
     _trusted_caller_checks,
@@ -17,6 +24,8 @@ RULESETS_UNAVAILABLE = (
     "rulesets are not available (a private repository on the GitHub Free plan: "
     "upgrade to GitHub Pro or make the repository public)"
 )
+CHECK_KEPT = "kept: the workflow files cannot be listed"
+CHECK_NOT_ADDED = "not added: no workflow certainly runs it"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -179,7 +188,11 @@ class RepoRuleset(Rule):
             workflow_checks = [self.required_workflow_check]
         kept = self._kept_workflow_checks(workspace)
         checks = self._checks(workspace.full_name, [*workflow_checks, *kept])
-        findings = self._sync(workspace, checks)
+        not_added = self.required_workflow_check if problem and not kept else None
+        # A check that the configuration requires is not held back by the listing.
+        configured = self.checks_for(workspace.full_name)
+        held = [check for check in kept if check not in configured]
+        findings = self._sync(workspace, checks, held, not_added)
         if problem:
             state = (
                 f"{', '.join(kept)} is kept"
@@ -226,7 +239,9 @@ class RepoRuleset(Rule):
             return []
         return sorted(derivable & required_contexts(workspace.ruleset(managed[0]["id"])))
 
-    def _sync(self, workspace: Workspace, checks: list[str]) -> list[Finding]:
+    def _sync(
+        self, workspace: Workspace, checks: list[str], kept: list[str], not_added: str | None
+    ) -> list[Finding]:
         managed = self._managed_rulesets(workspace)
         if managed is None:
             return [Finding(self.id, RULESETS_UNAVAILABLE, kind=FindingKind.MANUAL)]
@@ -236,14 +251,17 @@ class RepoRuleset(Rule):
 
         wanted = self.payload(workspace.full_name, checks)
         if not managed:
-            workspace.change_ruleset(self.ruleset_name, None, wanted)
+            changes = _required_check_changes(None, wanted, kept, not_added)
+            workspace.change_ruleset(self.ruleset_name, None, wanted, changes)
             return [
                 Finding(self.id, f"ruleset {self.ruleset_name} is missing", kind=FindingKind.DIRECT)
             ]
         ruleset_id = managed[0]["id"]
-        if ruleset_matches(workspace.ruleset(ruleset_id), wanted):
+        current = workspace.ruleset(ruleset_id)
+        if ruleset_matches(current, wanted):
             return []
-        workspace.change_ruleset(self.ruleset_name, ruleset_id, wanted)
+        changes = _required_check_changes(current, wanted, kept, not_added)
+        workspace.change_ruleset(self.ruleset_name, ruleset_id, wanted, changes)
         return [
             Finding(self.id, f"ruleset {self.ruleset_name} is outdated", kind=FindingKind.DIRECT)
         ]
@@ -267,6 +285,29 @@ def _reusable_workflow_checks(
                 "without an expression"
             )
     return dict(table)
+
+
+def _required_check_changes(
+    current: dict[str, Any] | None,
+    wanted: dict[str, Any],
+    kept: list[str],
+    not_added: str | None,
+) -> RequiredCheckChanges:
+    """The difference between the required checks of `current` (None: no ruleset yet) and of
+    the `wanted` payload, with the reason of every check the rule holds back."""
+    before = required_contexts(current) if current is not None else set()
+    after = required_contexts(wanted)
+    # Only a check the compared ruleset requires can be kept.
+    held_back = [(check, CHECK_KEPT) for check in kept if check in before]
+    # A check that is removed, or required by configuration, is not held back.
+    if not_added is not None and not_added not in before | after:
+        held_back.append((not_added, CHECK_NOT_ADDED))
+    return RequiredCheckChanges(
+        wanted["name"],
+        removed=tuple(sorted(before - after)),
+        added=tuple(sorted(after - before)),
+        held_back=tuple(held_back),
+    )
 
 
 def required_contexts(ruleset: dict[str, Any]) -> set[str]:

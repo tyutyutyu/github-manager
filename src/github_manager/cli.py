@@ -21,7 +21,7 @@ from github_manager.engine import (
     select_repos,
 )
 from github_manager.github import GitHub, GitHubError, owner_tokens_from_env, resolve_token
-from github_manager.rules import FindingKind
+from github_manager.rules import FindingKind, RequiredCheckChanges
 
 EXIT_OK = 0
 EXIT_FINDINGS = 1
@@ -187,9 +187,22 @@ def _print_report(console: Console, report: RepoReport, *, show_diff: bool) -> N
     if report.auto_merge:
         console.print(Text.assemble("    ", ("auto-merge", "bold"), "  ", report.auto_merge))
     if show_diff:
-        for diff in report.diffs:
-            for diff_line in diff.rstrip("\n").split("\n"):
-                console.print(Text("      " + diff_line, style=_diff_style(diff_line)))
+        lines = [line for diff in report.diffs for line in diff.rstrip("\n").split("\n")]
+        for changes in report.check_changes:
+            lines.extend(_check_change_lines(changes))
+        for line in lines:
+            console.print(Text("      " + line, style=_diff_style(line)))
+
+
+def _check_change_lines(changes: RequiredCheckChanges) -> list[str]:
+    """The preview of a ruleset write; check names come from repositories, so print as text."""
+    lines = [f"required checks of ruleset {changes.ruleset}"]
+    lines += [f"- {check}" for check in changes.removed]
+    lines += [f"+ {check}" for check in changes.added]
+    if not changes.removed and not changes.added:
+        lines.append("  the required checks do not change (other ruleset changes are not shown)")
+    lines += [f"  {check} ({reason})" for check, reason in changes.held_back]
+    return lines
 
 
 def _diff_style(line: str) -> str:

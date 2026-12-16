@@ -1,9 +1,10 @@
 ---
 id: TASK-70
 title: Show the required check changes of a ruleset in check --diff
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-12T21:30:18Z'
+updated_date: '2026-12-16T03:18:11Z'
 labels: []
 dependencies:
   - TASK-62
@@ -61,19 +62,33 @@ Source: finding J-010 of the project review of 2026-12-12.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 For a switch from verify to verify / verify, check --diff shows verify as removed and verify / verify as added, with the name of the ruleset
-- [ ] #2 The added and removed checks equal the difference between the existing ruleset and the payload that the next fix run writes, shown by a test
-- [ ] #3 For a missing ruleset every required check is shown as added, and for a ruleset whose required checks do not change the preview says so
-- [ ] #4 A check that is kept or not added is labelled with the reason and is not shown as added or removed
-- [ ] #5 The preview makes no additional GitHub request and no write
-- [ ] #6 A compliant ruleset has no preview, and the output without --diff is unchanged
-- [ ] #7 README.md shows an example of the preview
+- [x] #1 For a switch from verify to verify / verify, check --diff shows verify as removed and verify / verify as added, with the name of the ruleset
+- [x] #2 The added and removed checks equal the difference between the existing ruleset and the payload that the next fix run writes, shown by a test
+- [x] #3 For a missing ruleset every required check is shown as added, and for a ruleset whose required checks do not change the preview says so
+- [x] #4 A check that is kept or not added is labelled with the reason and is not shown as added or removed
+- [x] #5 The preview makes no additional GitHub request and no write
+- [x] #6 A compliant ruleset has no preview, and the output without --diff is unchanged
+- [x] #7 README.md shows an example of the preview
 <!-- AC:END -->
 
 ## Definition of Done
 <!-- DOD:BEGIN -->
-- [ ] #1 Every acceptance criterion is satisfied and covered by the named tests
-- [ ] #2 task dev:format && task verify exits 0
-- [ ] #3 README changes named in the plan are made and match the behaviour
-- [ ] #4 The final diff contains no unrelated changes, temporary files or secrets
+- [x] #1 Every acceptance criterion is satisfied and covered by the named tests
+- [x] #2 task dev:format && task verify exits 0
+- [x] #3 README changes named in the plan are made and match the behaviour
+- [x] #4 The final diff contains no unrelated changes, temporary files or secrets
 <!-- DOD:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Easy GitHub started implementation on feature/TASK-70-show-the-required-check-changes-of-a-ruleset-in.
+
+Finalization: uv run pytest tests/test_engine.py tests/test_cli.py tests/test_rules_ruleset.py -q --no-cov: 442 passed. task verify exit 0 (1099 passed, 1 skipped, coverage 99.55%). Read-only task repos:check -- --diff -r tyutyutyu/github-manager: the repository is compliant, so no preview is printed, consistent with AC #6. The preview is computed in RepoRuleset._sync from the already fetched ruleset and the payload; the rule-conflict error path clears it because fix writes nothing there.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+check --diff now previews the required status checks of every managed ruleset that fix would create or change. RepoRuleset._sync derives an immutable RequiredCheckChanges (ruleset name, sorted removed/added contexts, held-back checks with reason) from the ruleset it already fetched and the payload it queues; it travels via RulesetChange to RepoReport.check_changes and _print_report prints it as plain Text with diff colours under --diff only. A missing ruleset lists every check as added; an unchanged check set says so; checks kept because workflow files cannot be listed or not added because no workflow certainly runs them are labelled and not counted. No extra GitHub request or write (tests count ruleset reads and writes); an engine test compares the preview with the ruleset a real fix run writes. README Usage and repo_ruleset sections document the preview with the verify -> verify / verify example. Verification: targeted tests 442 passed, task verify exit 0, live read-only check of tyutyutyu/github-manager compliant with no preview. Risk: only required checks are previewed; other ruleset field changes are only announced, by design.
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -11,6 +11,7 @@ from github_manager.rules.base import (
     Finding,
     FindingKind,
     Options,
+    RequiredCheckChanges,
     Rule,
     Workspace,
 )
@@ -36,6 +37,7 @@ __all__ = [
     "RepoRuleset",
     "RepoSettings",
     "RepoVisibility",
+    "RequiredCheckChanges",
     "RequiredFiles",
     "RequiredLines",
     "Rule",

@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 from github_manager.github import GitHubError, PullRequest, Repo
+from github_manager.rules import RequiredCheckChanges
 
 
 @dataclass
@@ -356,7 +357,13 @@ class MemoryWorkspace:
     def ruleset(self, ruleset_id: int) -> dict[str, Any]:
         return next(item for item in self.ruleset_items if item["id"] == ruleset_id)
 
-    def change_ruleset(self, name: str, ruleset_id: int | None, payload: dict[str, Any]) -> None:
+    def change_ruleset(
+        self,
+        name: str,
+        ruleset_id: int | None,
+        payload: dict[str, Any],
+        check_changes: RequiredCheckChanges,
+    ) -> None:
         self.ruleset_changes.append((name, ruleset_id, payload))
 
 

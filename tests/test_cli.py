@@ -4,7 +4,9 @@ import pytest
 
 from github_manager import cli
 from github_manager.cli import EXIT_ERROR, EXIT_FINDINGS, EXIT_OK, main
+from github_manager.config import load_config
 from github_manager.github import GitHubError
+from github_manager.rules import RepoRuleset
 
 CONFIG = """
 owners = ["owner"]
@@ -515,3 +517,72 @@ def test_owners_rejects_an_owner_that_is_not_configured(two_owners_path, capsys)
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == "error: owner not configured: 'zedd' (in 'zedd/app')\n"
+
+
+RULESET_CONFIG = """
+owners = ["owner"]
+[[rules]]
+id = "dr"
+type = "repo_ruleset"
+required_status_checks = { "*" = ["verify / verify", "[red]x[/]"] }
+"""
+
+
+@pytest.fixture
+def outdated_ruleset(fake_github, tmp_path) -> Path:
+    """A repository whose managed ruleset requires `verify` only."""
+    path = tmp_path / "ruleset.toml"
+    path.write_text(RULESET_CONFIG)
+    name = fake_github.add_repo("app", {})
+    rule = load_config(path).rules[0]
+    assert isinstance(rule, RepoRuleset)
+    fake_github.add_ruleset(name, rule.payload(name, ["verify"]))
+    return path
+
+
+RULESET_REPORT = (
+    "✖ owner/app  needs fix  [common]\n    fix     dr  ruleset github-manager: dr is outdated\n"
+)
+RULESET_SUMMARY = "\n1 repositories  ✖ 1 needs fix\n"
+
+
+def test_diff_prints_the_required_check_changes(fake_github, outdated_ruleset, capsys) -> None:
+    assert run(fake_github, outdated_ruleset, "check", "--diff") == EXIT_FINDINGS
+    assert capsys.readouterr().out == (
+        RULESET_REPORT + "      required checks of ruleset github-manager: dr\n"
+        "      - verify\n"
+        "      + [red]x[/]\n"
+        "      + verify / verify\n" + RULESET_SUMMARY
+    )
+    assert fake_github.calls == []
+
+
+def test_output_without_diff_has_no_preview(fake_github, outdated_ruleset, capsys) -> None:
+    assert run(fake_github, outdated_ruleset, "check") == EXIT_FINDINGS
+    assert capsys.readouterr().out == RULESET_REPORT + RULESET_SUMMARY
+
+
+def test_required_check_changes_are_coloured_like_a_diff(
+    fake_github, outdated_ruleset, monkeypatch, capsys
+) -> None:
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    run(fake_github, outdated_ruleset, "check", "--diff")
+    out = capsys.readouterr().out
+    assert "\x1b[31m      - verify\x1b[0m" in out
+    assert "\x1b[32m      + verify / verify\x1b[0m" in out
+
+
+def test_diff_says_when_the_required_checks_do_not_change(fake_github, tmp_path, capsys) -> None:
+    path = tmp_path / "ruleset.toml"
+    path.write_text(
+        'owners = ["owner"]\n[[rules]]\nid = "dr"\ntype = "repo_ruleset"\n'
+        'required_workflow_check = "verify"\n'
+    )
+    fake_github.add_repo("app", {})
+
+    assert run(fake_github, path, "check", "--diff") == EXIT_FINDINGS
+    assert (
+        "      required checks of ruleset github-manager: dr\n"
+        "        the required checks do not change (other ruleset changes are not shown)\n"
+        "        verify (not added: no workflow certainly runs it)\n"
+    ) in capsys.readouterr().out
