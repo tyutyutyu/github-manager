@@ -23,6 +23,7 @@ from github_manager.rules import (
     FileSync,
     Finding,
     FindingKind,
+    PythonVersion,
     RenovatePreset,
     RepoRuleset,
     RepoSettings,
@@ -57,6 +58,12 @@ VERIFY_RULE = RepoRuleset.from_options({"id": "dr", "required_workflow_check": "
 VERIFY_PATH = ".github/workflows/verify.yml"
 VERIFY_WORKFLOW = "on: pull_request\njobs:\n  verify:\n    runs-on: ubuntu-latest\n"
 UBUNTU_WORKFLOW = "jobs:\n  test:\n    runs-on: ubuntu-latest\n"
+PYTHON_RULE = PythonVersion.from_options({"id": "py"}, Path())
+PYTHON_FILES = {
+    ".python-version": "3.15.3\n",
+    "pyproject.toml": '[project]\nrequires-python = ">=3.15"\n',
+    "uv.lock": 'version = 1\nrequires-python = ">=3.15"\n',
+}
 STAGING = f"{CONFIG.branch}-staging"
 
 
@@ -2087,6 +2094,7 @@ def test_file_sync_rules_of_disjoint_profiles_do_not_conflict(fake_github, name)
         (sync_rule("sync", "x", "a\n"), {"x": "b\n"}),
         (RUNNERS_RULE, {".github/workflows/ci.yml": UBUNTU_WORKFLOW}),
         (AgentFiles(id="agents", max_bytes=100), {"AGENTS.md": "# Agents\n"}),
+        (PYTHON_RULE, PYTHON_FILES),
     ],
 )
 def test_a_single_file_rule_never_conflicts_with_itself(fake_github, rule, files) -> None:
@@ -2321,3 +2329,47 @@ def test_no_preview_without_a_ruleset_write(fake_github) -> None:
         repo = repo_named(fake_github, name)
         report = process_repo(fake_github, ruleset_config(), repo, fix=False)
         assert report.check_changes == ()
+
+
+def test_python_version_fixes_both_files_in_one_pull_request(fake_github) -> None:
+    name = fake_github.add_repo("app", PYTHON_FILES)
+    config = Config(owners=["owner"], rules=[PYTHON_RULE])
+
+    report = process_repo(fake_github, config, repo_named(fake_github, "app"), fix=True)
+
+    assert report.outcome is Outcome.PR_CREATED
+    assert [call for call in fake_github.calls if call.startswith("commit")] == [
+        "commit ['pyproject.toml', 'uv.lock']"
+    ]
+    files = fake_github.files_at(name, config.branch)
+    assert files["pyproject.toml"] == '[project]\nrequires-python = ">=3.15,<3.16"\n'
+    assert files["uv.lock"] == 'version = 1\nrequires-python = "==3.15.*"\n'
+
+
+def test_python_version_only_reports_a_dockerfile(fake_github) -> None:
+    fake_github.add_repo("app", {".python-version": "3.15\n", "Dockerfile": "FROM python:3\n"})
+    config = Config(owners=["owner"], rules=[PYTHON_RULE])
+
+    report = process_repo(fake_github, config, repo_named(fake_github, "app"), fix=True)
+
+    assert [finding.kind for finding in report.findings] == [FindingKind.MANUAL]
+    assert not any(call.startswith(("commit", "create pr")) for call in fake_github.calls)
+
+
+@pytest.mark.parametrize("unusable", ["pyproject.toml", "uv.lock", ".python-version"])
+def test_python_version_reports_an_unusable_file_and_keeps_other_rules(
+    fake_github, unusable
+) -> None:
+    name = fake_github.add_repo("app", PYTHON_FILES)
+    fake_github.unusable_files.add(unusable)
+    config = Config(owners=["owner"], rules=[sync_rule("sync", "x", "a\n"), PYTHON_RULE])
+
+    report = process_repo(fake_github, config, repo_named(fake_github, "app"), fix=True)
+
+    assert report.outcome is Outcome.PR_CREATED
+    assert [finding.kind for finding in report.findings] == [
+        FindingKind.PULL_REQUEST,
+        FindingKind.MANUAL,
+    ]
+    assert f"{name}:{unusable}" in report.findings[1].message
+    assert [call for call in fake_github.calls if call.startswith("commit")] == ["commit ['x']"]

@@ -12,6 +12,7 @@ import pytest
 
 from github_manager import github
 from github_manager.github import GitHub, GitHubError, owner_tokens_from_env, resolve_token
+from github_manager.rules import UnreadableContentError
 
 API = "https://api.github.com"
 
@@ -263,8 +264,9 @@ def test_owner_tokens_from_env_reads_the_process_environment(monkeypatch) -> Non
 )
 def test_read_file_rejects_unusable_content(http: FakeHttp, client: GitHub, payload, message):
     http.queue(payload)
-    with pytest.raises(GitHubError, match=message):
+    with pytest.raises(GitHubError, match=message) as info:
         client.read_file("me/a", "x", "abc")
+    assert isinstance(info.value, UnreadableContentError)
 
 
 def test_http_errors_carry_status_and_message(http: FakeHttp, client: GitHub) -> None:

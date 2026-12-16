@@ -282,6 +282,18 @@ max_bytes = 16384
 exclude = []
 profiles = ["common", "workspace", "backlog"]
 
+[[rules]]
+id = "python-version"
+type = "python_version"
+# `.python-version` is the only place with the full Python version: `requires-python` in
+# pyproject.toml (and uv.lock) is its minor range, fixed by the compliance pull request. A
+# Dockerfile installs the interpreter from that file; one with a Python image is reported
+# ([manual]).
+# Shell globs on file paths: pyproject.toml files and Dockerfiles of test fixtures.
+exclude_paths = ["fixtures/*", "*/fixtures/*"]
+exclude = []
+profiles = ["common"]
+
 # Example: keep a file identical to a template stored in this repository.
 # [[rules]]
 # id = "editorconfig"

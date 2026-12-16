@@ -102,6 +102,7 @@ without the switch.
 | [`self_hosted_runners`](#self_hosted_runners) | private workflows run on allowed self-hosted runners | pull request |
 | [`workspace_members`](#workspace_members) | the repositories listed in `workspace.yaml` exist | report only |
 | [`agent_files`](#agent_files) | `AGENTS.md` stays small and has a `CLAUDE.md` pointing to it | pull request / report only |
+| [`python_version`](#python_version) | `requires-python` follows `.python-version`, Dockerfiles bring no Python | pull request / report only |
 
 Every rule also takes these keys:
 
@@ -447,6 +448,56 @@ it is written.
 expressions, matrices, mappings, external reusable workflows that are not in
 `trusted_workflows`, unparsable files, and
 values it cannot replace safely (a multi-line list, an alias, an anchor or a tag).
+
+### `python_version`
+
+**Checks:** `.python-version` is the only place with the full Python version. Every
+`pyproject.toml` with a `[project]` table, at any depth, has
+`requires-python = ">=X.Y,<X.(Y+1)"` (whitespace is ignored), where `X.Y` comes from the
+`.python-version` in the same directory, otherwise in the nearest parent directory. A
+Dockerfile has no Python version of its own: no `FROM python...` (also with the `docker.io/`
+or `library/` prefix or `--platform=...`) and no `FROM ghcr.io/astral-sh/uv:...python...`.
+Dockerfiles are the files whose name starts with `Dockerfile` or `Containerfile`, or ends
+with `.Dockerfile` or `.Containerfile`. An image name built from an `ARG` is not resolved. A
+repository without any `pyproject.toml` and `.python-version` complies.
+
+**Options:**
+
+| Key | Type | Required | Default | Meaning |
+| --- | --- | --- | --- | --- |
+| `exclude_paths` | list of strings | no | `[]` | shell globs of repository paths (case matters, `*` matches `/` too); matching `pyproject.toml` files and Dockerfiles are skipped, e.g. test fixtures or an image that stays on an older Python on purpose |
+
+**Fix:** rewrites the quoted `requires-python` value: to `">=X.Y,<X.(Y+1)"` in
+`pyproject.toml`, and to `"==X.Y.*"` in the `uv.lock` of the same directory (the form uv
+writes for that range, so `uv sync --locked` keeps working); nothing else changes. `uv` is
+not run.
+
+**Reported as manual:** a `pyproject.toml` without a `.python-version` for it, a
+`.python-version` that is not a single `X.Y` or `X.Y.Z`, a `[project]` table without
+`requires-python`, invalid TOML or an edit that cannot be verified in either file (neither
+is written then), a file that cannot be read (not a regular file, not UTF-8 or too large for
+the contents API; nothing of its project is written), a file tree GitHub cannot list, and
+each Dockerfile with a Python image (never written). A repository that supports several Python minor versions on purpose needs
+an `exclude` entry.
+
+A Dockerfile that follows the rule installs the interpreter from `.python-version`
+(`UV_PYTHON_DOWNLOADS=never` must not be set in the builder stage):
+
+```dockerfile
+FROM ghcr.io/astral-sh/uv:0.13.16 AS uv
+FROM debian:trixie-slim AS builder
+COPY --from=uv /uv /usr/local/bin/uv
+ENV UV_PYTHON_INSTALL_DIR=/opt/python UV_PYTHON_PREFERENCE=only-managed UV_LINK_MODE=copy
+WORKDIR /app
+COPY .python-version ./
+RUN uv python install
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+
+FROM debian:trixie-slim
+COPY --from=builder /opt/python /opt/python
+COPY --from=builder /app/.venv /app/.venv
+```
 
 ## Profiles
 

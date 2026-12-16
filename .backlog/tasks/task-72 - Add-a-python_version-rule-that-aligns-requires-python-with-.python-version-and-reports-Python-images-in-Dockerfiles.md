@@ -3,9 +3,10 @@ id: TASK-72
 title: >-
   Add a python_version rule that aligns requires-python with .python-version and
   reports Python images in Dockerfiles
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-16T18:54:19Z'
+updated_date: '2026-12-16T21:16:34Z'
 labels: []
 dependencies:
   - TASK-71
@@ -103,13 +104,36 @@ COPY --from=builder /app/.venv /app/.venv
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A requires-python other than the minor range of the applicable .python-version is rewritten to ">=X.Y,<X.(Y+1)", and nothing else in pyproject.toml changes, line endings and comments included
-- [ ] #2 The requires-python of a uv.lock next to a fixed pyproject.toml becomes "==X.Y.*" in the same pull request, and uv lock --check passes on the result
-- [ ] #3 When either file cannot be parsed or the edit cannot be verified, the finding is manual and neither file is written
-- [ ] #4 A nested project uses its own .python-version, otherwise the one in the nearest parent directory
-- [ ] #5 A missing or unsupported .python-version and a [project] table without requires-python give a manual finding
-- [ ] #6 A Dockerfile with a python image or a Python variant of the uv image gives a manual finding and is never written; one that follows the README pattern gives none
-- [ ] #7 Files matching exclude_paths give no finding, and a repository without pyproject.toml and .python-version complies
-- [ ] #8 A second run on the fixed files gives no pull request finding
-- [ ] #9 The rule type is exported, registered in RULE_TYPES, tested with MemoryWorkspace and FakeGitHub, documented in the README, and enabled in github-manager.toml
+- [x] #1 A requires-python other than the minor range of the applicable .python-version is rewritten to ">=X.Y,<X.(Y+1)", and nothing else in pyproject.toml changes, line endings and comments included
+- [x] #2 The requires-python of a uv.lock next to a fixed pyproject.toml becomes "==X.Y.*" in the same pull request, and uv lock --check passes on the result
+- [x] #3 When either file cannot be parsed or the edit cannot be verified, the finding is manual and neither file is written
+- [x] #4 A nested project uses its own .python-version, otherwise the one in the nearest parent directory
+- [x] #5 A missing or unsupported .python-version and a [project] table without requires-python give a manual finding
+- [x] #6 A Dockerfile with a python image or a Python variant of the uv image gives a manual finding and is never written; one that follows the README pattern gives none
+- [x] #7 Files matching exclude_paths give no finding, and a repository without pyproject.toml and .python-version complies
+- [x] #8 A second run on the fixed files gives no pull request finding
+- [x] #9 The rule type is exported, registered in RULE_TYPES, tested with MemoryWorkspace and FakeGitHub, documented in the README, and enabled in github-manager.toml
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Easy GitHub started implementation on feature/TASK-72-add-a-python-version-rule-that-aligns-requires-p.
+
+Finalization checks (2026-12-16):
+- `uv run pytest tests/test_rules_python.py tests/test_engine.py tests/test_github.py -q --no-cov`: 456 passed.
+- Latest `task dev:format && task verify`: exit 0, 1195 passed, 1 skipped, coverage 99.57% (rules/python.py 100%).
+- Scratch project (no dependencies, `requires-python = ">=3.15"`, `.python-version` 3.15): the rule rewrote pyproject.toml to ">=3.15,<3.16" and uv.lock to "==3.15.*"; `uv lock --check --offline` exited 0; a second run gave no finding.
+- Read-only `uv run github-manager check`: the configuration loads; python-version findings are `fix` for requires-python values and `manual` for Dockerfiles with python/uv-python images and for pyproject.toml files without a .python-version. The owner reviews these findings and decides on further exclusions before the merge (not automatable, the user checks it after the workflow).
+- Unreadable content: added `UnreadableContentError` in rules/base.py (the client's `_UnreadableContentError` subclasses it) so the rule reports such files as manual and writes nothing of that project.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Added the `python_version` rule (src/github_manager/rules/python.py): every pyproject.toml with a [project] table gets `requires-python = ">=X.Y,<X.(Y+1)"` from the nearest `.python-version`, and the uv.lock next to it gets `"==X.Y.*"` in the same compliance pull request. Only the quoted value is replaced, and an edit is accepted only when the re-parsed TOML differs in that value alone; otherwise, and for invalid TOML, unreadable files, missing/unsupported .python-version or missing requires-python, the finding is manual and nothing is written. Dockerfiles/Containerfiles with a `python` image or a Python variant of the uv image are reported as manual. `exclude_paths` skips matching files. The rule is exported, in RULE_TYPES, documented in README with the Dockerfile pattern, and enabled for the `common` profile.
+
+Verification: rule/engine/client tests 456 passed; full `task verify` exit 0 (1195 passed, coverage 99.57%); scratch `uv lock --check` exit 0 after the fix; read-only `check` loads the configuration.
+
+Risks/follow-ups: after the merge, the scheduled `fix` opens PRs in many repositories; the owner should review the `check` findings (e.g. pyproject.toml files without .python-version, deliberately older Dockerfile images) and add exclusions before merging.
+<!-- SECTION:FINAL_SUMMARY:END -->

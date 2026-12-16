@@ -19,6 +19,10 @@ class RequiredCheckChanges:
     held_back: tuple[tuple[str, str], ...] = ()
 
 
+class UnreadableContentError(Exception):
+    """A path exists, but its content cannot be used as text; the message names the file."""
+
+
 class Workspace(Protocol):
     @property
     def default_branch(self) -> str: ...
@@ -28,7 +32,13 @@ class Workspace(Protocol):
 
     def branch_exists(self, branch: str) -> bool: ...
 
-    def read(self, path: str) -> str | None: ...
+    def read(self, path: str) -> str | None:
+        """The content of a file, pending writes included; None when there is none.
+
+        Raises `UnreadableContentError` for a path that is not a regular file, or is too
+        large or not UTF-8. Other failures raise other errors.
+        """
+        ...
 
     def write(self, path: str, content: str) -> None: ...
 
