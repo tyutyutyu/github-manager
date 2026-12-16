@@ -27,6 +27,7 @@ from github_manager.rules import (
     RepoRuleset,
     RepoSettings,
     RepoVisibility,
+    RequiredCheckChanges,
     RequiredFiles,
     RequiredLines,
     Rule,
@@ -1971,6 +1972,7 @@ def assert_conflict(fake_github, rules, *, fix: bool, detail: str) -> RepoReport
     assert all(call.startswith("read ") for call in fake_github.calls)
     assert fake_github.pulls[name] == {}
     assert list(fake_github.repos[name].branches) == ["main"]
+    assert report.check_changes == ()
     return report
 
 
@@ -2167,3 +2169,155 @@ def test_conflict_check_adds_no_request_and_keeps_findings_and_diffs(
     assert "+  - name: new\n" in report.diffs[0]
     assert branch_requests == ["main", "develop"]
     assert fake_github.calls == ["read workspace.yaml@base", "exists owner/old"]
+
+
+def count_ruleset_reads(fake_github) -> list[int]:
+    reads: list[int] = []
+    original = fake_github.get_ruleset
+    fake_github.get_ruleset = lambda repo, ruleset_id: (
+        reads.append(ruleset_id) or original(repo, ruleset_id)
+    )
+    return reads
+
+
+def writes(fake_github) -> list[str]:
+    return [call for call in fake_github.calls if not call.startswith("read ")]
+
+
+def check_changes(fake_github, config) -> tuple[RequiredCheckChanges, ...]:
+    report = process_repo(fake_github, config, repo_named(fake_github, "app"), fix=False)
+    return report.check_changes
+
+
+def test_preview_of_the_switch_to_a_trusted_caller_equals_what_fix_writes(
+    fake_github, tmp_path
+) -> None:
+    config = ruleset_config(caller_sync(tmp_path), CALLER_RULE)
+    name = fake_github.add_repo("app", {VERIFY_PATH: VERIFY_WORKFLOW})
+    ruleset_id = fake_github.add_ruleset(name, CALLER_RULE.payload(name, ["verify"]))
+    before = set(required_contexts(fake_github.get_ruleset(name, ruleset_id)))
+    reads = count_ruleset_reads(fake_github)
+
+    [preview] = check_changes(fake_github, config)
+
+    assert preview == RequiredCheckChanges(
+        RULESET_NAME, removed=("verify",), added=("verify / verify",)
+    )
+    assert reads == [ruleset_id]
+    assert writes(fake_github) == []
+    run_fix(fake_github, config)
+    after = set(required_contexts(fake_github.repos[name].rulesets[ruleset_id]))
+    assert preview.removed == tuple(sorted(before - after))
+    assert preview.added == tuple(sorted(after - before))
+
+
+def test_preview_of_a_missing_ruleset_adds_every_check_without_a_read(fake_github) -> None:
+    rule = RepoRuleset.from_options(
+        {
+            "id": "dr",
+            "required_status_checks": {"*": ["sonar", "lint"]},
+            "required_workflow_check": "verify",
+        },
+        Path(),
+    )
+    fake_github.add_repo("app", {VERIFY_PATH: VERIFY_WORKFLOW})
+    reads = count_ruleset_reads(fake_github)
+
+    assert check_changes(fake_github, ruleset_config(rule)) == (
+        RequiredCheckChanges(RULESET_NAME, added=("lint", "sonar", "verify")),
+    )
+    assert reads == []
+    assert writes(fake_github) == []
+
+
+def test_preview_without_a_change_of_the_required_checks(fake_github) -> None:
+    name = fake_github.add_repo("app", {})
+    fake_github.add_ruleset(name, {**RULESET_RULE.payload(name), "enforcement": "disabled"})
+
+    assert check_changes(fake_github, ruleset_config()) == (RequiredCheckChanges(RULESET_NAME),)
+
+
+@pytest.mark.parametrize(
+    ("rule", "check"), [(VERIFY_RULE, "verify"), (CALLER_RULE, "verify / verify")]
+)
+def test_preview_labels_a_check_kept_for_unlistable_files(fake_github, rule, check) -> None:
+    name = fake_github.add_repo("app", {VERIFY_PATH: VERIFY_WORKFLOW}, tree_listable=False)
+    outdated = {**rule.payload(name, [check]), "enforcement": "disabled"}
+    fake_github.add_ruleset(name, outdated)
+    reads = count_ruleset_reads(fake_github)
+
+    [preview] = check_changes(fake_github, ruleset_config(rule))
+
+    assert preview == RequiredCheckChanges(
+        RULESET_NAME, held_back=((check, "kept: the workflow files cannot be listed"),)
+    )
+    # One read to keep the check, one to compare the ruleset: the preview adds none.
+    assert len(reads) == 2
+    assert fake_github.calls == []
+
+
+@pytest.mark.parametrize("listable", [True, False])
+def test_preview_labels_a_check_that_is_not_added(fake_github, listable) -> None:
+    push_only = VERIFY_WORKFLOW.replace("pull_request", "push")
+    fake_github.add_repo("app", {VERIFY_PATH: push_only}, tree_listable=listable)
+
+    assert check_changes(fake_github, ruleset_config(VERIFY_RULE)) == (
+        RequiredCheckChanges(
+            RULESET_NAME, held_back=(("verify", "not added: no workflow certainly runs it"),)
+        ),
+    )
+
+
+def test_preview_does_not_label_a_statically_required_check_as_kept(fake_github) -> None:
+    rule = RepoRuleset.from_options(
+        {
+            "id": "dr",
+            "required_status_checks": {"*": ["verify"]},
+            "required_workflow_check": "verify",
+        },
+        Path(),
+    )
+    name = fake_github.add_repo("app", {VERIFY_PATH: VERIFY_WORKFLOW}, tree_listable=False)
+    fake_github.add_ruleset(name, {**rule.payload(name, ["verify"]), "enforcement": "disabled"})
+
+    assert check_changes(fake_github, ruleset_config(rule)) == (RequiredCheckChanges(RULESET_NAME),)
+
+
+def test_preview_shows_a_check_that_fix_removes_as_removed_only(fake_github) -> None:
+    push_only = VERIFY_WORKFLOW.replace("pull_request", "push")
+    name = fake_github.add_repo("app", {VERIFY_PATH: push_only})
+    fake_github.add_ruleset(name, VERIFY_RULE.payload(name, ["verify"]))
+
+    assert check_changes(fake_github, ruleset_config(VERIFY_RULE)) == (
+        RequiredCheckChanges(RULESET_NAME, removed=("verify",)),
+    )
+
+
+def test_preview_does_not_label_a_statically_required_check_as_not_added(fake_github) -> None:
+    rule = RepoRuleset.from_options(
+        {
+            "id": "dr",
+            "required_status_checks": {"*": ["verify"]},
+            "required_workflow_check": "verify",
+        },
+        Path(),
+    )
+    fake_github.add_repo("app", {})
+
+    assert check_changes(fake_github, ruleset_config(rule)) == (
+        RequiredCheckChanges(RULESET_NAME, added=("verify",)),
+    )
+
+
+def test_no_preview_without_a_ruleset_write(fake_github) -> None:
+    compliant = fake_github.add_repo("app", {})
+    fake_github.add_ruleset(compliant, RULESET_RULE.payload(compliant))
+    fake_github.add_repo("free", {}, rulesets_available=False)
+    twice = fake_github.add_repo("twice", {})
+    for _ in range(2):
+        fake_github.add_ruleset(twice, RULESET_RULE.payload(twice))
+
+    for name in ("app", "free", "twice"):
+        repo = repo_named(fake_github, name)
+        report = process_repo(fake_github, ruleset_config(), repo, fix=False)
+        assert report.check_changes == ()

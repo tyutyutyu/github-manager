@@ -19,6 +19,7 @@ from github_manager.rules import (
     Finding,
     FindingKind,
     RepoRuleset,
+    RequiredCheckChanges,
     required_contexts,
     ruleset_matches,
 )
@@ -87,6 +88,7 @@ class RulesetChange:
     name: str
     ruleset_id: int | None  # None: the ruleset does not exist yet
     payload: dict[str, Any]
+    check_changes: RequiredCheckChanges
 
 
 @dataclass(frozen=True)
@@ -98,6 +100,8 @@ class RepoReport:
     detail: str = ""
     auto_merge: str = ""  # what happened to auto-merge; empty when it was not considered
     profile: str = COMMON_PROFILE
+    # One entry for each ruleset a fix would create or change.
+    check_changes: tuple[RequiredCheckChanges, ...] = ()
 
     @property
     def manual_findings(self) -> list[Finding]:
@@ -258,8 +262,14 @@ class RemoteWorkspace:
     def ruleset(self, ruleset_id: int) -> dict[str, Any]:
         return self._api.get_ruleset(self._repo, ruleset_id)
 
-    def change_ruleset(self, name: str, ruleset_id: int | None, payload: dict[str, Any]) -> None:
-        self._changed_rulesets[name] = RulesetChange(name, ruleset_id, payload)
+    def change_ruleset(
+        self,
+        name: str,
+        ruleset_id: int | None,
+        payload: dict[str, Any],
+        check_changes: RequiredCheckChanges,
+    ) -> None:
+        self._changed_rulesets[name] = RulesetChange(name, ruleset_id, payload, check_changes)
 
     def ruleset_changes(self) -> list[RulesetChange]:
         return [change for _, change in sorted(self._changed_rulesets.items())]
@@ -455,10 +465,12 @@ def _evaluate(
         findings=findings,
         diffs=[workspace.diff(path) for path in changes],
         profile=profile,
+        check_changes=tuple(change.check_changes for change in workspace.ruleset_changes()),
     )
     conflict = _rule_conflict(rules, workspace, writers)
     if conflict:
-        return replace(report, outcome=Outcome.ERROR, detail=conflict)
+        # A fix writes nothing here, so there is no ruleset preview either.
+        return replace(report, outcome=Outcome.ERROR, detail=conflict, check_changes=())
     return _Evaluation(report, workspace, base_sha, changes)
 
 

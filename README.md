@@ -55,6 +55,15 @@ in columns (`fix` or `manual`, rule id, message). Compliant repositories are hid
 42 repositories  ✔ 41 compliant  ✖ 1 needs fix
 ```
 
+A ruleset is written directly to the repository, so `check --diff` previews its required
+status checks: for every managed ruleset that `fix` would create or change it names the
+ruleset, then lists the removed (`-`) and added (`+`) checks, all of them as added for a new
+ruleset. When the required checks stay the same, it says so; no other ruleset field and no
+repository setting is previewed. A check that the rule holds back is listed with the reason
+(`kept: the workflow files cannot be listed` or
+`not added: no workflow certainly runs it`). See the example under
+[`repo_ruleset`](#repo_ruleset).
+
 Colours (via [rich](https://github.com/Textualize/rich)) appear on a terminal and in
 GitHub Actions (`GITHUB_ACTIONS=true`), not in a pipe; `NO_COLOR` turns them off and
 `FORCE_COLOR` forces them. `--diff` lines are coloured too. Long lines are never wrapped.
@@ -279,7 +288,15 @@ config; the report keeps the config order.
 Switching over has a cost: between the ruleset update and the merge of the compliance pull
 request, the other open pull requests of the repository cannot be merged, because the new
 check does not appear on them yet (the compliance pull request itself only reports the new
-check).
+check). `check --diff` shows the switch before `fix` makes it:
+
+```text
+✖ owner/my-repo  needs fix  [common]
+    fix     default-branch  ruleset github-manager: default-branch is outdated
+      required checks of ruleset github-manager: default-branch
+      - verify
+      + verify / verify
+```
 
 **Reported as manual:** several rulesets with the same managed name; rulesets on a
 private repository of the GitHub Free plan (it has no rulesets); a

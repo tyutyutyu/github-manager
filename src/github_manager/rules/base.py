@@ -8,6 +8,17 @@ from pathlib import Path
 from typing import Any, ClassVar, Protocol, Self
 
 
+@dataclass(frozen=True)
+class RequiredCheckChanges:
+    """How a ruleset write changes the required status checks; names are sorted."""
+
+    ruleset: str
+    removed: tuple[str, ...] = ()
+    added: tuple[str, ...] = ()
+    # (check, reason) of the checks the rule holds back: neither added nor removed.
+    held_back: tuple[tuple[str, str], ...] = ()
+
+
 class Workspace(Protocol):
     @property
     def default_branch(self) -> str: ...
@@ -57,7 +68,11 @@ class Workspace(Protocol):
     def ruleset(self, ruleset_id: int) -> dict[str, Any]: ...
 
     def change_ruleset(
-        self, name: str, ruleset_id: int | None, payload: dict[str, Any]
+        self,
+        name: str,
+        ruleset_id: int | None,
+        payload: dict[str, Any],
+        check_changes: RequiredCheckChanges,
     ) -> None: ...
 
 
