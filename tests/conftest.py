@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from github_manager.github import GitHubError, PullRequest, Repo
+from github_manager.github import GitHubError, PullRequest, Repo, _UnreadableContentError
 from github_manager.rules import RequiredCheckChanges
 
 
@@ -63,6 +63,8 @@ class FakeGitHub:
         # Repositories whose files `read_default_file` may not read (like GitHub: no access,
         # which the real client reports as None).
         self.unreadable_repos: set[str] = set()
+        # Paths whose content `read_file` cannot use (e.g. not UTF-8 or too large).
+        self.unusable_files: set[str] = set()
 
     def add_repo(
         self,
@@ -142,6 +144,8 @@ class FakeGitHub:
         self.calls.append(f"read {path}@{ref}")
         if path == "broken":
             raise GitHubError("boom", 500)
+        if path in self.unusable_files:
+            raise _UnreadableContentError(f"{repo}:{path} is not valid UTF-8")
         return self.repos[repo].commits[ref][1].get(path)
 
     def file_exists(self, repo: str, path: str, ref: str) -> bool:

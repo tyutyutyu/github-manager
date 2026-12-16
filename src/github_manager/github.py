@@ -17,6 +17,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from github_manager.rules.base import UnreadableContentError
+
 API_URL = "https://api.github.com"
 TIMEOUT_SECONDS = 30
 MAX_ATTEMPTS = 3
@@ -85,7 +87,7 @@ class GitHubError(Exception):
         self.status = status
 
 
-class _UnreadableContentError(GitHubError):
+class _UnreadableContentError(GitHubError, UnreadableContentError):
     """The path exists but its content cannot be used as text."""
 
 

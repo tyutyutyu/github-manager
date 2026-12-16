@@ -13,9 +13,11 @@ from github_manager.rules.base import (
     Options,
     RequiredCheckChanges,
     Rule,
+    UnreadableContentError,
     Workspace,
 )
 from github_manager.rules.files import AgentFiles, FileSync, RequiredFiles, RequiredLines
+from github_manager.rules.python import PythonVersion
 from github_manager.rules.renovate import RenovatePreset
 from github_manager.rules.ruleset import RepoRuleset, required_contexts, ruleset_matches
 from github_manager.rules.settings import BranchStrategy, RepoSettings, RepoVisibility
@@ -33,6 +35,7 @@ __all__ = [
     "Finding",
     "FindingKind",
     "Options",
+    "PythonVersion",
     "RenovatePreset",
     "RepoRuleset",
     "RepoSettings",
@@ -42,6 +45,7 @@ __all__ = [
     "RequiredLines",
     "Rule",
     "SelfHostedRunners",
+    "UnreadableContentError",
     "Workspace",
     "WorkspaceMembers",
     "required_contexts",
@@ -63,5 +67,6 @@ RULE_TYPES: dict[str, type[Rule]] = {
         SelfHostedRunners,
         WorkspaceMembers,
         AgentFiles,
+        PythonVersion,
     )
 }
