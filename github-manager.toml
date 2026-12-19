@@ -4,7 +4,7 @@
 # against the repo name and against OWNER/NAME (e.g. "tyutyutyu-org/legacy-*").
 
 owners = ["tyutyutyu", "tyutyutyu-org"]
-exclude = ["tyutyutyu-org/radxa-zero-01", "tyutyutyu-org/BAM"]
+exclude = ["tyutyutyu-org/radxa-zero-01", "tyutyutyu-org/BAM", "tyutyutyu-org/update-notifier"]
 include_forks = false
 
 # Repository profiles: exclusive and name based. A repository belongs to the one profile
