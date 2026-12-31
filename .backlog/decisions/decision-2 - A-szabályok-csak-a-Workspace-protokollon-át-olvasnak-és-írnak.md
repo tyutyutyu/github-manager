@@ -1,5 +1,5 @@
 ---
-updated_date: '2026-12-06T00:13:51Z'
+updated_date: '2026-12-31T00:58:26Z'
 id: decision-2
 title: A szabályok csak a Workspace protokollon át olvasnak és írnak
 date: '2026-11-13T20:22:00Z'
@@ -23,4 +23,5 @@ A szabályok soha nem hívják közvetlenül a GitHubot: minden olvasás és ír
 - Ugyanaz a szabálykód szolgálja a `check`-et és a `fix`-et; a riport diffjei a gyűjtött írásokból készülnek.
 - Új képességhez (pl. új beállítástípus) előbb a `Workspace` protokollt kell bővíteni.
 - A szabályok a GitHub nélkül, saját workspace-szel tesztelhetők.
+- Enforced by: import-linter contract "Rules reach GitHub only through Workspace" in `pyproject.toml` (`task dev:lint`).
 <!-- SECTION:CONSEQUENCES:END -->

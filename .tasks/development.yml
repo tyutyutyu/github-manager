@@ -23,6 +23,7 @@ tasks:
   lint:
     cmds:
       - uv run ruff check
+      - uv run lint-imports --no-logo
 
   typecheck:
     cmds:

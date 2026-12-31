@@ -24,6 +24,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "deptry==0.25.1",
+    "import-linter==2.18",
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
     "ruff==0.17.8",
@@ -74,3 +75,14 @@ error-on-warning = true
 [tool.deptry]
 # src layout: deptry does not detect the project package on its own.
 known_first_party = ["github_manager"]
+
+[tool.importlinter]
+root_package = "github_manager"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Rules reach GitHub only through Workspace: extend the protocol in rules/base.py (decision-2)"
+type = "forbidden"
+source_modules = ["github_manager.rules"]
+# The modules `github.py` calls GitHub with (urllib, http, the gh CLI) are forbidden as well.
+forbidden_modules = ["github_manager.github", "subprocess", "urllib", "http"]
