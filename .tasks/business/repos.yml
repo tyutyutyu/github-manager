@@ -4,6 +4,22 @@ version: "3"
 
 # Extra flags pass through, e.g. `task repos:check -- --diff -r my-repo`.
 tasks:
+  # Runs before `uv run`, so the pulled code and github-manager.toml are the ones used.
+  update-main:
+    internal: true
+    silent: true
+    cmds:
+      - |
+        branch="$(git branch --show-current)"
+        if [ "$branch" != main ]; then
+          echo "Cannot analyse the repositories: the local branch is '${branch:-detached HEAD}', not 'main'." >&2
+          exit 1
+        fi
+        if ! git pull --ff-only origin main; then
+          echo "Cannot analyse the repositories: 'git pull' failed, so the local rules may be outdated." >&2
+          exit 1
+        fi
+
   list:
     desc: List the repositories the central rules apply to
     cmds:
@@ -12,9 +28,11 @@ tasks:
   check:
     desc: Report rule violations without changing anything
     cmds:
+      - task: update-main
       - uv run github-manager check {{.CLI_ARGS}}
 
   fix:
     desc: Open or refresh one pull request per non-compliant repository
     cmds:
+      - task: update-main
       - uv run github-manager fix {{.CLI_ARGS}}

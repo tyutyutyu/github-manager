@@ -37,6 +37,11 @@ uv run github-manager owners             # configured owners as a JSON array
 uv run github-manager owners -r OWNER/my-repo   # only the owner of this repository
 ```
 
+`task repos:check` and `task repos:fix` first run `git pull --ff-only origin main`, so they use
+the current rules. On any branch other than `main`, or when the pull fails, they stop with an
+error and analyse nothing. To try out a change on a branch, run the CLI directly, without the
+pull: `uv run github-manager check`.
+
 `owners` needs no token and calls no API; the `enforce` workflow builds its job matrix from
 it. `-r` / `--repo` here takes exactly one `OWNER/NAME` with a configured owner in any case,
 and the output spells the owner as `owners` does. A bare name, an empty part, a second `/`
