@@ -291,7 +291,8 @@ type = "python_version"
 # ([manual]).
 # Shell globs on file paths: pyproject.toml files and Dockerfiles of test fixtures.
 exclude_paths = ["fixtures/*", "*/fixtures/*"]
-exclude = []
+# msps is a package on PyPI that supports several Python versions (3.14 and later).
+exclude = ["tyutyutyu/msps"]
 profiles = ["common"]
 
 # Example: keep a file identical to a template stored in this repository.
